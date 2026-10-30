@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Response
 from sqlalchemy import delete, func, select, text
+from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import CurrentUser, DbSession
 from app.db.models import (
@@ -102,8 +103,29 @@ def public_posts(
     return posts
 
 
+def _post_for_resource(db, payload: CommunityPostCreate) -> CommunityPost | None:
+    resource_id = (
+        payload.quiz_id
+        if payload.quiz_id is not None
+        else payload.flashcard_deck_id
+    )
+    resource_column = (
+        CommunityPost.quiz_id
+        if payload.quiz_id is not None
+        else CommunityPost.flashcard_deck_id
+    )
+    return db.scalar(
+        select(CommunityPost).where(resource_column == resource_id)
+    )
+
+
 @router.post("/posts", response_model=CommunityPostOut, status_code=201)
-def publish(payload: CommunityPostCreate, db: DbSession, user: CurrentUser):
+def publish(
+    payload: CommunityPostCreate,
+    db: DbSession,
+    user: CurrentUser,
+    response: Response,
+):
     if payload.quiz_id is not None:
         quiz = db.get(Quiz, payload.quiz_id)
         if not quiz or quiz.owner_id != user.id:
@@ -114,12 +136,25 @@ def publish(payload: CommunityPostCreate, db: DbSession, user: CurrentUser):
         if not deck or deck.owner_id != user.id:
             raise HTTPException(404, "Flashcard deck not found")
         deck.visibility = "PUBLIC"
+    existing_post = _post_for_resource(db, payload)
+    if existing_post:
+        db.commit()
+        response.status_code = 200
+        return existing_post
+
     post = CommunityPost(owner_id=user.id, **payload.model_dump(), status="PUBLISHED")
     db.add(post)
     try:
         db.commit()
-    except Exception as exc:
-        db.rollback(); raise HTTPException(400, str(exc)) from exc
+    except IntegrityError as exc:
+        db.rollback()
+        # Another request may have published the same resource between the
+        # existence check and insert. Treat that duplicate as a successful retry.
+        existing_post = _post_for_resource(db, payload)
+        if existing_post:
+            response.status_code = 200
+            return existing_post
+        raise HTTPException(409, "Unable to share this item to the community") from exc
     db.refresh(post)
     return post
 

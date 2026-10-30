@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import random
 import re
 import unicodedata
 
@@ -40,7 +41,12 @@ def _candidate_key(item: QuestionBlueprint) -> tuple:
     )
 
 
-def _objective(selected: list[QuestionBlueprint]) -> tuple:
+def _objective(
+    selected: list[QuestionBlueprint],
+    *,
+    preferred_blueprint_ids: set[str] | None = None,
+    random_scores: dict[str, float] | None = None,
+) -> tuple:
     blueprint_types = {item.blueprint_type for item in selected}
     sections = {
         int(item.section_id)
@@ -48,9 +54,27 @@ def _objective(selected: list[QuestionBlueprint]) -> tuple:
         if item.section_id is not None
     }
     total_quality = round(
-        sum(float(item.quality_score) for item in selected),
+        sum(
+            float(item.quality_score)
+            + (random_scores or {}).get(str(item.id), 0.0)
+            for item in selected
+        ),
         8,
     )
+    if preferred_blueprint_ids is not None or random_scores is not None:
+        preferred_count = sum(
+            1
+            for item in selected
+            if str(item.id) in (preferred_blueprint_ids or set())
+        )
+        return (
+            len(selected),
+            preferred_count,
+            len(blueprint_types),
+            len(sections),
+            total_quality,
+        )
+
     return (
         len(selected),
         len(blueprint_types),
@@ -130,6 +154,8 @@ def select_diverse_blueprints(
     target: int,
     max_per_blueprint_type: int | None = None,
     max_per_section: int | None = None,
+    preferred_blueprint_ids: set[str] | None = None,
+    random_seed: int | None = None,
 ) -> tuple[list[QuestionBlueprint], SelectionDiagnostics]:
     target = max(0, int(target))
 
@@ -137,6 +163,16 @@ def select_diverse_blueprints(
     for item in sorted(candidates, key=_candidate_key):
         by_id.setdefault(str(item.id), item)
     ordered = list(by_id.values())
+
+    random_scores: dict[str, float] | None = None
+    if random_seed is not None:
+        random_scores = {
+            str(item.id): random.Random(
+                f"{int(random_seed)}:{item.id}"
+            ).random()
+            * 20.0
+            for item in sorted(ordered, key=lambda value: str(value.id))
+        }
 
     effective_max_per_section = _adaptive_section_cap(
         ordered,
@@ -174,7 +210,11 @@ def select_diverse_blueprints(
             )
 
     best: list[QuestionBlueprint] = []
-    best_objective = _objective(best)
+    best_objective = _objective(
+        best,
+        preferred_blueprint_ids=preferred_blueprint_ids,
+        random_scores=random_scores,
+    )
     explored_nodes = 0
 
     current: list[QuestionBlueprint] = []
@@ -245,7 +285,11 @@ def select_diverse_blueprints(
         nonlocal best, best_objective, explored_nodes
         explored_nodes += 1
 
-        objective = _objective(current)
+        objective = _objective(
+            current,
+            preferred_blueprint_ids=preferred_blueprint_ids,
+            random_scores=random_scores,
+        )
         if objective > best_objective:
             best = list(current)
             best_objective = objective

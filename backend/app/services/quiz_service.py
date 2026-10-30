@@ -17463,6 +17463,7 @@ def generate_due_quiz(
         user_id=owner_id,
         subject_id=(payload.subject_id),
         horizon_days=1,
+        recommendation_based=False,
     )
 
     generated_at = study_plan["generated_at"]

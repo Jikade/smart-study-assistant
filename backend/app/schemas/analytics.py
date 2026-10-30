@@ -86,6 +86,7 @@ class PracticeRecommendationResponse(
 
 
 class SpacedPracticeItem(BaseModel):
+    recommendation_rank: int
     section_id: int
     title: str
 

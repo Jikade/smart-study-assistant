@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import secrets
+
 from fastapi import (
     APIRouter,
     HTTPException,
@@ -93,6 +95,33 @@ def get_visible_quiz(
         )
 
     return row
+
+
+def _previous_subject_question_stems(
+    db: DbSession,
+    *,
+    owner_id: int,
+    subject_id: int | None,
+) -> set[str]:
+    if subject_id is None:
+        return set()
+
+    rows = db.scalars(
+        select(Question.question_text)
+        .join(
+            Quiz,
+            Quiz.id == Question.quiz_id,
+        )
+        .where(
+            Quiz.owner_id == owner_id,
+            Quiz.subject_id == subject_id,
+        )
+    ).all()
+    return {
+        str(stem)
+        for stem in rows
+        if stem
+    }
 
 
 # =========================================================
@@ -228,7 +257,7 @@ def generate_due(
 
 
 # =========================================================
-# QUIZ V5 DETERMINISTIC PERSISTENCE
+# QUIZ V5 FRESH RANDOMIZED SELECTION AND PERSISTENCE
 # =========================================================
 #
 # Separate production route.
@@ -277,6 +306,14 @@ def generate_v5(
         target=payload.question_count,
         subject_family=payload.subject_family,
         max_per_section=payload.max_per_section,
+        previous_question_stems=(
+            _previous_subject_question_stems(
+                db,
+                owner_id=user.id,
+                subject_id=payload.subject_id,
+            )
+        ),
+        random_seed=secrets.randbits(64),
     )
 
     if not result.exact:
@@ -362,6 +399,14 @@ def generate_v5_preview(
         target=payload.question_count,
         subject_family=payload.subject_family,
         max_per_section=payload.max_per_section,
+        previous_question_stems=(
+            _previous_subject_question_stems(
+                db,
+                owner_id=user.id,
+                subject_id=payload.subject_id,
+            )
+        ),
+        random_seed=secrets.randbits(64),
     )
 
     return {

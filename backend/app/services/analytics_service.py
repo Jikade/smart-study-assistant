@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -582,8 +584,8 @@ def get_practice_recommendations(
 # =========================================================
 
 
-SPACED_PRACTICE_ALGORITHM = (
-    "SSA-SR-V1"
+RECOMMENDATION_WEEK_ALGORITHM = (
+    "SSA-REC-WEEK-V1"
 )
 
 
@@ -886,21 +888,20 @@ def get_subject_study_plan(
     user_id: int,
     subject_id: int,
     horizon_days: int = 7,
+    recommendation_based: bool = True,
 ) -> dict:
     """
-    Generate a dynamic spaced-practice calendar.
+    Generate a weekly calendar from practice recommendations.
 
     V1 does not persist scheduling rows.
 
     Every request recalculates the plan from:
       - TopicMastery
-      - mastery status
-      - attempts
-      - mastery_score
-      - last_practiced_at
+      - recommendation rank and recommendation status
+      - spaced-practice interval metadata
 
-    This ensures the study plan automatically changes
-    after every quiz attempt.
+    Recommended topics are spread as evenly as possible over the requested
+    horizon. Higher-ranked recommendations are scheduled earlier.
     """
 
     # =====================================================
@@ -934,6 +935,22 @@ def get_subject_study_plan(
             []
         )
     )
+
+    if recommendation_based:
+        recommendation_data = get_practice_recommendations(
+            db,
+            user_id=user_id,
+            subject_id=subject_id,
+        )
+        recommendations = list(
+            recommendation_data.get(
+                "recommendations",
+                [],
+            )
+        )
+    else:
+        recommendations = topics
+    recommendation_count = len(recommendations)
 
     # Use server local timezone.
     now = (
@@ -979,10 +996,12 @@ def get_subject_study_plan(
     deferred_topics = 0
 
     # =====================================================
-    # CALCULATE ONE REVIEW DATE PER TOPIC
+    # DISTRIBUTE RECOMMENDATIONS ACROSS THE HORIZON
     # =====================================================
 
-    for topic in topics:
+    for recommendation_index, topic in enumerate(
+        recommendations
+    ):
 
         status = str(
             topic.get(
@@ -1068,13 +1087,44 @@ def get_subject_study_plan(
             )
         )
 
-        # Overdue topics are placed today.
-        scheduled_date = max(
-            today,
-            next_review_at.date(),
-        )
+        if not recommendation_based:
+            scheduled_date = max(
+                today,
+                next_review_at.date(),
+            )
+        elif recommendation_count <= horizon_days:
+            if recommendation_count <= 1:
+                day_index = 0
+            else:
+                day_index = math.floor(
+                    recommendation_index
+                    * (horizon_days - 1)
+                    / (recommendation_count - 1)
+                    + 0.5
+                )
+        else:
+            day_index = (
+                (2 * recommendation_index + 1)
+                * horizon_days
+            ) // (2 * recommendation_count)
+
+        if recommendation_based:
+            scheduled_date = (
+                today
+                + timedelta(
+                    days=day_index
+                )
+            )
 
         item = {
+            "recommendation_rank":
+                int(
+                    topic.get(
+                        "rank",
+                        recommendation_index + 1,
+                    )
+                ),
+
             "section_id":
                 int(
                     topic[
@@ -1179,20 +1229,36 @@ def get_subject_study_plan(
             plan_date
         ]
 
-        items.sort(
-            key=lambda item: (
-                -float(
-                    item[
-                        "priority_score"
-                    ]
-                ),
-                int(
-                    item[
-                        "section_id"
-                    ]
-                ),
+        if recommendation_based:
+            items.sort(
+                key=lambda item: (
+                    int(
+                        item[
+                            "recommendation_rank"
+                        ]
+                    ),
+                    int(
+                        item[
+                            "section_id"
+                        ]
+                    ),
+                )
             )
-        )
+        else:
+            items.sort(
+                key=lambda item: (
+                    -float(
+                        item[
+                            "priority_score"
+                        ]
+                    ),
+                    int(
+                        item[
+                            "section_id"
+                        ]
+                    ),
+                )
+            )
 
         days.append(
             {
@@ -1227,7 +1293,11 @@ def get_subject_study_plan(
             horizon_days,
 
         "algorithm":
-            SPACED_PRACTICE_ALGORITHM,
+            (
+                RECOMMENDATION_WEEK_ALGORITHM
+                if recommendation_based
+                else "SSA-SR-V1"
+            ),
 
         "total_topics":
             len(

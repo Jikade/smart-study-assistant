@@ -842,6 +842,8 @@ def build_validated_quiz_plan(
     *,
     target: int,
     max_per_section: int | None = None,
+    preferred_blueprint_ids: set[str] | None = None,
+    random_seed: int | None = None,
 ) -> tuple[
     list[PlannedQuestion],
     PlanBuildDiagnostics,
@@ -850,8 +852,8 @@ def build_validated_quiz_plan(
     Select -> build distractors -> validate -> replace failed blueprints.
 
     One weak blueprint cannot kill the whole quiz. Failed blueprints are
-    removed deterministically and the selector is run again over the
-    remaining oversampled pool.
+    removed and the selector is run again over the remaining oversampled
+    pool, preserving the supplied selection seed and freshness priorities.
     """
     requested = max(
         0,
@@ -894,6 +896,10 @@ def build_validated_quiz_plan(
                 max_per_section=(
                     max_per_section
                 ),
+                preferred_blueprint_ids=(
+                    preferred_blueprint_ids
+                ),
+                random_seed=random_seed,
             )
         )
 
