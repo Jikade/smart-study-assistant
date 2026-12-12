@@ -37,6 +37,7 @@ import {
   openDeck,
   reviewDue,
   openPlan,
+  syncPlan,
 } from "./views.js";
 import { startLanding } from "./landing-scene.js";
 import { startDashboard } from "./dashboard-scene.js";
@@ -253,24 +254,47 @@ function bindEvents() {
   on("[data-publish-quiz]", "click", publishQuiz);
 
   on("[data-generate-deck]", "click", () =>
-    generateDeckModal().then(bindModalEvents),
+    generateDeckModal()
+      .then(bindModalEvents)
+      .catch((err) => toast(serverMessage(err), "danger")),
   );
   on("[data-deck-id]", "click", (e) =>
     openDeck(Number(e.currentTarget.dataset.deckId))
       .then(bindModalEvents)
-      .catch((err) => toast(err.message, "danger")),
+      .catch((err) =>
+        toast(
+          serverMessage(err, {
+            404: "Bộ thẻ này không còn nữa. Tải lại trang để cập nhật danh sách.",
+          }),
+          "danger",
+        ),
+      ),
   );
   on("[data-review-due]", "click", () =>
-    reviewDue().catch((err) => toast(err.message, "danger")),
+    reviewDue({
+      // Chấm thẻ xong thì số thẻ đến hạn trên trang đã cũ
+      onClose: (done) => {
+        if (done && currentRoute() === "/flashcards") render();
+      },
+    }).catch((err) => toast(serverMessage(err), "danger")),
   );
 
   on("[data-generate-plan]", "click", () =>
-    generatePlanModal().then(bindModalEvents),
+    generatePlanModal()
+      .then(bindModalEvents)
+      .catch((err) => toast(serverMessage(err), "danger")),
   );
   on("[data-plan-id]", "click", (e) =>
     openPlan(Number(e.currentTarget.dataset.planId), { onClose: planClosed })
       .then(bindModalEvents)
-      .catch((err) => toast(err.message, "danger")),
+      .catch((err) =>
+        toast(
+          serverMessage(err, {
+            404: "Kế hoạch này không còn nữa. Tải lại trang để cập nhật danh sách.",
+          }),
+          "danger",
+        ),
+      ),
   );
   on("[data-analytics-subject]", "change", (e) => {
     saveUi({ selectedSubjectId: Number(e.target.value) });
@@ -334,6 +358,8 @@ function bindModalEvents() {
     "upload-form",
     "generate-quiz-form",
     "manual-quiz-form",
+    "generate-deck-form",
+    "generate-plan-form",
   ]) {
     const form = document.getElementById(id);
     form?.addEventListener("input", (e) => {
@@ -939,12 +965,21 @@ function checkQuizForm(form, x) {
     max_per_section:
       !v5 || whole(x.max_per_section, 1, 50) ? "" : "Nhập số từ 1 đến 50",
   };
-  for (const [name, message] of Object.entries(errors))
-    fieldError(form, name, message);
-  const first = Object.keys(errors).find((name) => errors[name]);
-  if (first)
-    form.querySelector(`[name="${first}"]`)?.focus();
-  return !first;
+  return showFieldErrors(form, errors);
+}
+
+// AI có thể chạy vài phút: báo để người dùng biết trang không treo. Nhớ clearInterval khi xong.
+function showWait(form, work) {
+  const wait = form.querySelector("[data-wait]");
+  const started = Date.now();
+  return setInterval(() => {
+    const seconds = Math.floor((Date.now() - started) / 1000);
+    if (seconds < 4) return;
+    wait.hidden = false;
+    if (!wait.firstElementChild)
+      wait.innerHTML = `AI đang đọc tài liệu và ${work}, có thể mất vài phút. Bạn cứ đóng hộp này, xong sẽ có thông báo. <span aria-hidden="true"></span>`;
+    wait.querySelector("span").textContent = `Đã chạy ${seconds} giây.`;
+  }, 1000);
 }
 
 async function submitGenerateQuiz(e) {
@@ -970,17 +1005,7 @@ async function submitGenerateQuiz(e) {
 
   const { mode, visibility, subject_family, max_per_section, ...common } = values;
   setBusy(btn, true, "Đang tạo quiz…");
-  const wait = form.querySelector("[data-wait]");
-  const started = Date.now();
-  // AI soạn câu hỏi có thể mất vài phút: báo để người dùng biết trang không treo
-  const timer = setInterval(() => {
-    const seconds = Math.floor((Date.now() - started) / 1000);
-    if (seconds < 4) return;
-    wait.hidden = false;
-    if (seconds === 4 || !wait.textContent)
-      wait.innerHTML = `AI đang đọc tài liệu và soạn câu hỏi, có thể mất vài phút. Bạn cứ đóng hộp này, xong sẽ có thông báo. <span aria-hidden="true"></span>`;
-    wait.querySelector("span").textContent = `Đã chạy ${seconds} giây.`;
-  }, 1000);
+  const timer = showWait(form, "soạn câu hỏi");
 
   try {
     if (mode === "v5") {
@@ -1235,62 +1260,148 @@ async function submitAttempt(e) {
   }
 }
 
+// Gắn lỗi vào từng ô, đưa con trỏ tới ô sai đầu tiên. Trả về true nếu không có lỗi.
+function showFieldErrors(form, errors) {
+  for (const [name, message] of Object.entries(errors))
+    fieldError(form, name, message);
+  const first = Object.keys(errors).find((name) => errors[name]);
+  if (first) form.querySelector(`[name="${first}"]`)?.focus();
+  return !first;
+}
+const inRange = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
+
+function deckError(err, count) {
+  const text = typeof err?.data?.detail === "string" ? err.data.detail : "";
+  if (!err?.status)
+    return "Không nhận được phản hồi từ máy chủ. Kiểm tra mạng, rồi tải lại trang xem bộ thẻ đã được tạo chưa trước khi thử lại.";
+  if (err.status === 502) {
+    const made = Number(/produced (\d+) usable/.exec(text)?.[1]);
+    return made
+      ? `AI mới soạn được ${made} trên ${count} thẻ nên bộ thẻ chưa được lưu. Giảm số thẻ xuống ${made} hoặc chọn thêm tài liệu.`
+      : "AI chưa soạn được thẻ nào dùng được. Thử lại sau ít phút, hoặc chọn tài liệu khác có nội dung rõ ràng hơn.";
+  }
+  if (/no ready document/i.test(text))
+    return "Chưa có tài liệu nào sẵn sàng để soạn thẻ. Vào trang Tài liệu, bấm Xử lý cho tài liệu của bạn trước.";
+  return serverMessage(err, {
+    403: "Có tài liệu không thuộc môn đã chọn hoặc không còn nữa. Hãy chọn lại tài liệu.",
+    404: "Môn học này không còn nữa. Hãy chọn môn khác.",
+    422: "Có thông tin trong form chưa hợp lệ. Kiểm tra lại tiêu đề và số thẻ.",
+    503: "Máy chủ chưa cài mô hình AI nên chưa tạo được thẻ. Hãy báo người quản trị.",
+  });
+}
+
 async function submitGenerateDeck(e) {
   e.preventDefault();
-  const btn = e.submitter;
   const form = e.currentTarget;
-  setBusy(btn, true, "AI đang tạo thẻ…");
+  const btn = e.submitter;
   const fd = new FormData(form);
-  const documentIds = [
-    ...form.querySelectorAll('select[name="document_ids"] option:checked'),
-  ]
-    .map((option) => Number(option.value))
-    .filter(Number.isFinite);
+  const payload = {
+    title: fd.get("title").trim(),
+    subject_id: fd.get("subject_id") ? Number(fd.get("subject_id")) : null,
+    document_ids: fd.getAll("document_ids").map(Number),
+    card_count: Number(fd.get("card_count")),
+  };
+  const ok = showFieldErrors(form, {
+    title: payload.title ? "" : "Nhập tiêu đề bộ thẻ",
+    card_count: inRange(payload.card_count, 1, 100)
+      ? ""
+      : "Nhập số thẻ từ 1 đến 100",
+  });
+  if (!ok) return;
 
+  formError(form, "");
+  setBusy(btn, true, "AI đang soạn thẻ…");
+  const timer = showWait(form, "soạn thẻ");
   try {
-    await api.generateDeck({
-      title: fd.get("title"),
-      subject_id: fd.get("subject_id") ? Number(fd.get("subject_id")) : null,
-      document_ids: documentIds,
-      card_count: Number(fd.get("card_count")),
-    });
-    closeModal();
-    toast("Đã tạo flashcard deck", "success");
-    render();
+    await api.generateDeck(payload);
+    toast(`Đã tạo ${payload.title}`, "success");
+    if (form.isConnected) closeModal();
+    if (currentRoute() === "/flashcards") render();
   } catch (err) {
-    toast(err.message, "danger");
-    setBusy(btn, false);
+    const message = deckError(err, payload.card_count);
+    if (form.isConnected) {
+      setBusy(btn, false);
+      form.querySelector("[data-wait]").hidden = true;
+      formError(form, message);
+    } else
+      toast(`Không tạo được ${payload.title}. ${message}`, "danger", 8000);
+  } finally {
+    clearInterval(timer);
   }
 }
+
 async function submitGeneratePlan(e) {
   e.preventDefault();
+  const form = e.currentTarget;
   const btn = e.submitter;
-  setBusy(btn, true);
-  const fd = new FormData(e.currentTarget);
+  const fd = new FormData(form);
+  const payload = {
+    title: fd.get("title").trim(),
+    subject_id: fd.get("subject_id") ? Number(fd.get("subject_id")) : null,
+    start_date: fd.get("start_date"),
+    exam_date: fd.get("exam_date"),
+    daily_minutes: Number(fd.get("daily_minutes")),
+  };
+  const ok = showFieldErrors(form, {
+    title: payload.title ? "" : "Nhập tiêu đề kế hoạch",
+    start_date: payload.start_date ? "" : "Chọn ngày bắt đầu",
+    exam_date: !payload.exam_date
+      ? "Chọn ngày thi"
+      : payload.exam_date < payload.start_date
+        ? "Ngày thi phải từ ngày bắt đầu trở đi"
+        : "",
+    daily_minutes: inRange(payload.daily_minutes, 1, 720)
+      ? ""
+      : "Nhập số phút từ 1 đến 720",
+  });
+  if (!ok) return;
+
+  formError(form, "");
+  setBusy(btn, true, "Đang chia lịch…");
   try {
-    await api.generateStudyPlan({
-      title: fd.get("title"),
-      subject_id: fd.get("subject_id") ? Number(fd.get("subject_id")) : null,
-      start_date: fd.get("start_date"),
-      exam_date: fd.get("exam_date"),
-      daily_minutes: Number(fd.get("daily_minutes")),
-    });
-    closeModal();
+    await api.generateStudyPlan(payload);
     toast("Đã tạo kế hoạch học", "success");
-    render();
+    if (form.isConnected) closeModal();
+    if (currentRoute() === "/study-plans") render();
   } catch (err) {
-    toast(err.message, "danger");
+    const message = serverMessage(err, {
+      400: "Chưa có tài liệu nào sẵn sàng để chia lịch. Vào trang Tài liệu, bấm Xử lý cho tài liệu trước, hoặc chọn môn khác.",
+      404: "Môn học này không còn nữa. Hãy chọn môn khác.",
+      422: "Có thông tin chưa hợp lệ. Kiểm tra lại ngày và số phút.",
+    });
     setBusy(btn, false);
+    if (form.isConnected) formError(form, message);
+    else toast(`Không tạo được ${payload.title}. ${message}`, "danger", 8000);
   }
 }
-async function updateTask(e) {
-  try {
-    await api.updateStudyTask(Number(e.target.dataset.task), e.target.value);
-    planChanged = true;
-    toast("Đã cập nhật task", "success");
-  } catch (err) {
-    toast(err.message, "danger");
-  }
+
+// Lưu lần lượt theo từng nhiệm vụ, vì phím mũi tên có thể đổi liên tiếp nhiều trạng thái
+const taskSaves = new Map();
+function updateTask(e) {
+  const input = e.target;
+  const row = input.closest(".task-row");
+  const id = Number(input.dataset.task);
+  const save = async () => {
+    if (!input.checked || row.dataset.status === input.value) return;
+    try {
+      await api.updateStudyTask(id, input.value);
+      row.dataset.status = input.value;
+      if (row.isConnected) {
+        planChanged = true;
+        syncPlan(document.getElementById("modal-root"));
+      } else if (currentRoute() === "/") render(); // hộp đã đóng trước khi lưu xong
+      toast("Đã cập nhật nhiệm vụ", "success", 2000);
+    } catch (err) {
+      // Trả control về trạng thái đang lưu trên máy chủ
+      if (input.checked)
+        row.querySelector(`[value="${row.dataset.status}"]`).checked = true;
+      toast(
+        serverMessage(err, { 404: "Nhiệm vụ này không còn nữa." }),
+        "danger",
+      );
+    }
+  };
+  taskSaves.set(id, (taskSaves.get(id) || Promise.resolve()).then(save));
 }
 
 // Tổng quan có hiện trạng thái nhiệm vụ hôm nay, nên đóng hộp kế hoạch thì tải lại nếu vừa đổi

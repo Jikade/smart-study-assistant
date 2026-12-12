@@ -72,7 +72,7 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 - Hộp tạo cuộc trò chuyện chọn tài liệu bằng ô đánh dấu thay cho `<select multiple>`, vẫn là `name="document_ids"` và dữ liệu gửi đi như cũ. Lý do: không phải giữ Ctrl, dùng được trên điện thoại.
 - Không tải được danh sách tài liệu thì hộp tạo vẫn mở, vẫn tạo được theo môn. Lý do: trước đây bấm nút mà không có gì xảy ra.
 
-## Quiz (chưa commit)
+## Quiz (commit `9a66032`)
 
 - Sửa lỗi gửi yêu cầu xuất bản hai lần: mở một hộp thoại rồi bấm Xuất bản ở danh sách từng gửi hai yêu cầu. Lý do: `bindModalEvents` gắn sự kiện cả vào nút ngoài hộp thoại; giờ chỉ gắn trong `#modal-root`.
 - Sửa lỗi kẹt bài: nộp được nhưng không lấy được kết quả thì bấm Nộp bài lần nữa sẽ lấy lại kết quả. Lý do: backend trả 409 vì bài đã nộp, trước đây người dùng không xem được điểm.
@@ -91,13 +91,39 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 - Ô môn học của quiz thủ công là danh sách chọn thay cho ô nhập ID, vẫn là `name="subject_id"`. Lý do: người dùng không biết ID.
 - Gọi thêm `api.listSubjects` khi mở trang để ghi tên môn lên phiếu. Gọi lỗi thì danh sách quiz vẫn hiện, nhưng phiếu ghi "—" kèm tooltip.
 
+## Flashcards (chưa commit)
+
+- Nút chấm đổi từ Again/Hard/Good/Easy thành Quên/Khó/Nhớ/Dễ, vẫn gửi `rating` 0, 1, 2, 3. Bốn nút khóa lại trong lúc lưu. Lý do: tránh bấm nhanh gửi hai lần.
+- Sửa lỗi hộp ôn tự mở lại: đóng hộp trong lúc đang lưu lần chấm thì thẻ tiếp theo không còn bật lên. Lý do: trước đây mỗi thẻ mở một hộp thoại mới.
+- Chấm ít nhất một thẻ rồi đóng hộp thì trang tải lại. Lý do: số thẻ đến hạn trên trang đã cũ.
+- Đang ôn có thể lật về xem lại câu hỏi. Thời gian gửi đi vẫn tính từ lúc hiện thẻ tới lúc chấm.
+- Thẻ trong bộ lật khi bấm hoặc nhấn Enter, không lật khi rê chuột. Lý do: rê chuột ngang qua làm lật ngoài ý muốn, và không dùng được trên điện thoại.
+- Mỗi xấp thẻ ghi số thẻ đến hạn của bộ đó, tính từ dữ liệu `dueCards` sẵn có. Đủ 100 thẻ thì không ghi. Lý do: API chỉ trả tối đa 100 thẻ nên số theo bộ có thể thiếu.
+- Form tạo bộ thẻ chọn tài liệu bằng ô đánh dấu, vẫn là `name="document_ids"`, và chỉ hiện tài liệu của môn đã chọn. Lý do: backend từ chối (403) tài liệu của môn khác. Form này và form tạo quiz dùng chung `readyDocs()`, `docPick()`, `filterDocs()` trong `views.js`.
+- Lỗi tạo bộ thẻ hiện trong form bằng tiếng Việt (`deckError()` trong `app.js`), form giữ nguyên giá trị. AI soạn thiếu thẻ thì nói rõ soạn được mấy thẻ.
+- Đóng form trong lúc AI đang soạn thì việc tạo vẫn chạy, xong có thông báo nhanh, không vẽ lại trang khác đang mở.
+- Câu báo không tải được thẻ đến hạn còn chữ "deck". Lý do: `test_frontend_learning_reliability_v1.py` tìm nguyên văn câu "Danh sách deck vẫn được hiển thị".
+
+## Kế hoạch (chưa commit)
+
+- Trạng thái nhiệm vụ là nhóm nút chọn thay cho `<select>`, vẫn giữ class `task-status`, `data-task` và gọi `api.updateStudyTask` với 4 giá trị cũ.
+- Đổi trạng thái hỏng thì nút trở về trạng thái đang lưu trên máy chủ. Lý do: trước đây ô chọn vẫn hiện giá trị chưa lưu được.
+- Các lần đổi của cùng một nhiệm vụ được gửi lần lượt. Lý do: phím mũi tên đổi liên tiếp nhiều trạng thái, gửi cùng lúc thì lần về sau cùng có thể không phải lần chọn cuối.
+- Nhiệm vụ nhóm theo ngày. Các ngày đã qua gập lại và ghi số việc chưa xong. Lý do: mở ra là thấy hôm nay.
+- Tên tài liệu và "Section" thành "Phần" dùng chung `taskSource()` và `taskTitle()` với trang Tổng quan.
+- Việc bỏ qua không tính là việc còn dở khi đếm, nhưng vẫn nằm trong tổng số nhiệm vụ.
+- Thanh trên mỗi tờ lịch là số ngày đã trôi qua, không phải số việc đã xong. Lý do: danh sách kế hoạch không kèm nhiệm vụ, muốn có phải gọi thêm một API cho mỗi kế hoạch.
+- Ngày bắt đầu mặc định và các ngày hiển thị tính theo giờ máy. Lý do: trước đây tính theo giờ UTC nên trước 7 giờ sáng ở Việt Nam form điền ngày hôm qua.
+- Form tạo kế hoạch báo lỗi ngay dưới ô: ngày thi trước ngày bắt đầu, số phút ngoài khoảng 1 đến 720. Lý do: đúng điều kiện của backend.
+- Gọi thêm `api.listSubjects` khi mở trang và khi mở chi tiết, để ghi tên môn. Gọi lỗi thì danh sách ghi "—" kèm tooltip.
+
 ## Các test script trong `frontend/scripts`
 
 Hiện 2 script đạt, 8 script hỏng. Chạy lại trên mã của `main` thì chính 8 script này **đã hỏng sẵn**, vì chúng tìm nguyên văn chuỗi cũ trong file. Chưa sửa hay xóa script nào.
 
-- Việc làm lại giao diện không làm hỏng thêm script nào, nhưng làm hỏng thêm **10 mục kiểm tra** trong các script đã hỏng sẵn:
+- Việc làm lại giao diện không làm hỏng thêm script nào, nhưng làm hỏng thêm **11 mục kiểm tra** trong các script đã hỏng sẵn:
   - `test_export_download_frontend_v0_1.py`: `endpoint UI 62`. Lý do: bỏ khối "API runtime" trong sidebar, nơi có số 62.
-  - `test_frontend_quiz_v5_integration_v1.py`: `V5 requires selected document`, `V5 is default UI mode`, `Question cap is 5 in V5 UI`. Lý do: script tìm nguyên văn câu chữ và thẻ HTML cũ; V5 vẫn là mặc định, vẫn bắt buộc có tài liệu và tối đa 5 câu.
+  - `test_frontend_quiz_v5_integration_v1.py`: `V5 requires selected document`, `V5 is default UI mode`, `Question cap is 5 in V5 UI`, `Document multi-select exists`. Lý do: script tìm nguyên văn câu chữ và thẻ HTML cũ; V5 vẫn là mặc định, vẫn bắt buộc có tài liệu và tối đa 5 câu; tài liệu nay chọn bằng ô đánh dấu.
   - `test_quiz_detailed_result_frontend_v0_1.py`: `answer grid`. Lý do: khung đáp án đổi tên class.
   - `test_quiz_result_ui_polish_frontend_v0_1.py`: `celebration icon`, `correct badge text`, `wrong badge text`, `animated correct icon`, `animated wrong icon`. Lý do: bỏ emoji và hiệu ứng nhún, nhãn đổi thành "Đúng" và "Sai".
 - Hỏng sẵn trên `main`:

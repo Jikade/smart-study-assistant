@@ -390,25 +390,61 @@ export async function flashcardsView(){
 
   const decks=decksResult.value||[];
   const due=dueResult.status==='fulfilled'?(dueResult.value||[]):[];
-  const dueWarning=dueResult.status==='rejected'
-    ? `<div class="surface reveal"><div class="error-box">Không tải được lịch flashcard đến hạn: ${esc(dueResult.reason?.message||'Unknown error')}. Danh sách deck vẫn được hiển thị.</div></div>`
+  const dueFailed=dueResult.status==='rejected';
+  const dueWarning=dueFailed
+    ? '<div class="error-box reveal">Chưa tải được lịch ôn thẻ đến hạn. Danh sách deck vẫn được hiển thị.</div>'
     : '';
+  // Backend trả tối đa 100 thẻ đến hạn; đủ 100 thì số theo từng bộ có thể thiếu nên không hiện
+  const dueOf=id=>due.length<100?due.filter(c=>c.deck_id===id).length:0;
+  const create=variant=>button('Tạo bộ thẻ bằng AI',{variant,iconName:'spark',attrs:'data-generate-deck'});
+  const canReview=due.length>0||dueFailed;
 
   return `${pageHeader(
+    '',
     'Flashcards',
-    'Ôn đúng lúc, không ôn quá mức.',
-    'Rating 0–3 cập nhật lịch review theo spaced repetition.',
-    `<div class="button-cluster">${button(
-      `Ôn ${due.length} thẻ đến hạn`,
-      {attrs:'data-review-due'}
-    )}${button(
-      'Tạo deck AI',
-      {variant:'soft',attrs:'data-generate-deck'}
-    )}</div>`
-  )}${dueWarning}<div class="stats-grid compact"><div class="stat-card accent-lime"><span>Đến hạn</span><strong>${due.length}</strong></div><div class="stat-card accent-lavender"><span>Deck</span><strong>${decks.length}</strong></div></div>${decks.length?`<div class="card-grid">${decks.map(d=>`<article class="surface deck-card reveal" data-tilt><div class="deck-stack"><i></i><i></i><span>${esc(d.title.slice(0,1).toUpperCase())}</span></div><div><div class="row-between"><h3>${esc(d.title)}</h3>${badge(d.status,statusTone(d.status))}</div><p>${esc(d.description||'Bộ thẻ học tập')}</p><div class="meta-row"><span>${esc(d.generation_mode)}</span><span>${esc(d.visibility)}</span></div>${button('Mở deck',{variant:'soft',attrs:`data-deck-id="${d.id}"`})}</div></article>`).join('')}</div>`:emptyState('Chưa có flashcard deck','Hãy tạo deck từ tài liệu để bắt đầu lặp lại ngắt quãng.')}`;
+    'Ôn đúng lúc sắp quên để nhớ lâu hơn. Thẻ trả lời tốt sẽ lâu mới quay lại.',
+    decks.length?`<div class="button-cluster">${create(canReview?'soft':'primary')}${button(dueFailed?'Ôn thẻ đến hạn':due.length?`Ôn ${due.length} thẻ đến hạn`:'Chưa có thẻ đến hạn',{variant:canReview?'primary':'soft',iconName:'cards',attrs:'data-review-due'})}</div>`:''
+  )}${dueWarning}${decks.length
+    ?`<div class="deck-shelf">${decks.map(x=>deckCard(x,dueOf(x.id))).join('')}</div>`
+    :`<div class="paper-empty">${emptyState('Chưa có bộ thẻ nào','Để AI soạn thẻ hỏi đáp từ tài liệu của bạn, rồi ôn lại mỗi ngày vài phút.',create('primary'))}</div>`}`;
 }
 
-export async function studyPlansView(){ const plans=await api.listStudyPlans(); return `${pageHeader('Kế hoạch học','Biến deadline thành lịch học vừa sức.','Tạo kế hoạch theo ngày thi và ngân sách phút học mỗi ngày.',button('Tạo kế hoạch',{iconName:'plus',attrs:'data-generate-plan'}))}${plans.length?`<div class="plan-list">${plans.map(p=>`<article class="surface plan-row reveal"><div class="plan-date"><b>${new Date(p.exam_date||p.start_date).getDate()}</b><span>${new Intl.DateTimeFormat('vi-VN',{month:'short'}).format(new Date(p.exam_date||p.start_date))}</span></div><div class="plan-main"><div class="row-between"><h3>${esc(p.title)}</h3>${badge(p.status,statusTone(p.status))}</div><p>${fmtDate(p.start_date)} → ${fmtDate(p.exam_date)} · ${p.daily_minutes} phút/ngày</p></div><button class="btn btn-soft" data-plan-id="${p.id}">Mở kế hoạch</button></article>`).join('')}</div>`:emptyState('Chưa có kế hoạch','Tạo kế hoạch dựa trên ngày bắt đầu, ngày thi và thời lượng học mỗi ngày.')}`; }
+// Ba thẻ <i> là xấp thẻ nằm dưới, chữ nằm trên thẻ trên cùng
+function deckCard(x,due){
+  const title=esc(x.title);
+  return `<article class="deck-card reveal"><i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i>
+    <div class="deck-top"><span>${esc(label(x.generation_mode))}, ${esc(label(x.visibility).toLowerCase())}</span>${x.status==='ACTIVE'?'':badge(x.status,statusTone(x.status))}</div>
+    <h3 title="${title}">${title}</h3><p>${esc(x.description||'Bộ thẻ hỏi đáp')}</p>
+    <div class="card-actions">${button('Mở bộ thẻ',{variant:'ghost',attrs:`data-deck-id="${x.id}" aria-label="Mở bộ thẻ ${title}"`})}${due?`<b>${due} thẻ đến hạn</b>`:''}</div></article>`;
+}
+
+/* ── Kế hoạch: danh sách là các tờ lịch, chi tiết là sổ lịch học chia theo ngày ── */
+// Ngày không kèm giờ phải đọc theo giờ máy, nếu không múi giờ âm sẽ lùi một ngày
+const localDay=day=>new Date(`${day}T00:00`);
+const daysBetween=(from,to)=>Math.round((localDay(to)-localDay(from))/864e5);
+const dayText=day=>new Intl.DateTimeFormat('vi-VN',{day:'numeric',month:'numeric',year:'numeric'}).format(localDay(day));
+
+export async function studyPlansView(){
+  // Tên môn chỉ là thông tin phụ: không tải được thì danh sách vẫn hiện
+  const [plans,subjects]=await Promise.all([api.listStudyPlans(),getSubjects().catch(()=>null)]);
+  const names=subjects&&new Map(subjects.map(s=>[s.id,s.name]));
+  const create=button('Tạo kế hoạch',{iconName:'plus',attrs:'data-generate-plan'});
+  return `${pageHeader('','Kế hoạch học','Chia tài liệu thành việc nhỏ cho từng ngày, từ hôm nay tới ngày thi.',plans.length?create:'')}${plans.length
+    ?`<div class="plan-list">${plans.map(p=>planCard(p,names)).join('')}</div>`
+    :`<div class="paper-empty">${emptyState('Chưa có kế hoạch nào','Chọn ngày thi và số phút học mỗi ngày, tài liệu sẽ được chia thành lịch học.',create)}</div>`}`;
+}
+
+function planCard(p,names){
+  const title=esc(p.title), end=p.exam_date||p.start_date, today=isoDay(), name=names?.get(p.subject_id);
+  const subject=!p.subject_id?'Mọi môn học':name?esc(name):'<span title="Không tải được danh sách môn">—</span>';
+  const total=daysBetween(p.start_date,end)+1, at=daysBetween(p.start_date,today)+1, left=daysBetween(today,end);
+  const when=at<1?`Bắt đầu sau ${1-at} ngày`:left<0?'Đã qua ngày thi':left===0?'Hôm nay là ngày thi':`Còn ${left} ngày tới ngày thi`;
+  return `<article class="plan-row reveal"><div class="plan-date"><span>Tháng ${localDay(end).getMonth()+1}</span><b>${localDay(end).getDate()}</b><small>${p.exam_date?'Ngày thi':'Bắt đầu'}</small></div>
+    <div class="plan-main"><div class="plan-top"><span>${subject}</span>${badge(p.status,statusTone(p.status))}</div><h3 title="${title}">${title}</h3>
+      <p>${dayText(p.start_date)} đến ${dayText(end)}, ${p.daily_minutes} phút mỗi ngày</p>
+      <div class="plan-bar" aria-hidden="true"><i style="width:${Math.max(0,Math.min(100,at/total*100))}%"></i></div><p class="plan-when">${when}</p>
+      ${button('Mở kế hoạch',{variant:'soft',attrs:`data-plan-id="${p.id}" aria-label="Mở kế hoạch ${title}"`})}</div></article>`;
+}
 
 export async function analyticsView(){
   const subjects=await getSubjects();
@@ -637,11 +673,108 @@ export async function startQuiz(id){
   }
 }
 
-export async function openDeck(id){ const deck=await api.getDeck(id); modal({title:deck.title,wide:true,body:`<div class="detail-meta">${badge(deck.status,statusTone(deck.status))}${badge(deck.generation_mode,'neutral')}<span>${deck.cards?.length||0} thẻ</span></div><div class="flash-grid">${(deck.cards||[]).map(c=>`<div class="flashcard-mini" tabindex="0"><div><span>Mặt trước</span><strong>${esc(c.front_text)}</strong></div><div><span>Mặt sau</span><strong>${esc(c.back_text)}</strong>${c.hint?`<small>Hint: ${esc(c.hint)}</small>`:''}</div></div>`).join('')}</div>`}); }
+/* ── Bộ thẻ: .flip-inner xoay, hai mặt thẻ chồng lên nhau trong cùng ô lưới nên thẻ luôn cao đủ chữ ── */
+export async function openDeck(id){
+  const deck=await api.getDeck(id), cards=deck.cards||[];
+  const root=modal({title:deck.title,wide:true,cls:'modal-deck',
+    body:`<div class="detail-meta">${badge(deck.status,statusTone(deck.status))}<span>${cards.length} thẻ</span><span>${esc(label(deck.generation_mode))}</span><span>Quyền xem: ${esc(label(deck.visibility))}</span></div>
+      ${cards.length?`<p class="deck-tip">Bấm vào thẻ để lật.</p><div class="flash-grid">${cards.map(c=>`<button type="button" class="flashcard-mini" aria-pressed="false"><span class="flip-inner"><span class="face face-front"><small>Mặt trước</small><strong>${esc(c.front_text)}</strong></span><span class="face face-back" aria-hidden="true"><small>Mặt sau</small><strong>${esc(c.back_text)}</strong>${c.hint?`<em>Gợi ý: ${esc(c.hint)}</em>`:''}</span></span></button>`).join('')}</div>`:'<p class="muted">Bộ thẻ này chưa có thẻ nào.</p>'}`});
+  root.querySelectorAll('.flashcard-mini').forEach(b=>b.addEventListener('click',()=>{
+    const on=b.classList.toggle('flipped');
+    b.setAttribute('aria-pressed',on);
+    b.querySelector('.face-front').setAttribute('aria-hidden',on);
+    b.querySelector('.face-back').setAttribute('aria-hidden',!on);
+  }));
+}
 
-export async function reviewDue(){ const cards=await api.dueCards(100); if(!cards.length){toast('Không có thẻ đến hạn.','success');return;} let i=0; const started=new Map(); const show=()=>{ const c=cards[i]; const root=modal({title:`Ôn flashcard ${i+1}/${cards.length}`,body:`<div class="review-card" data-review-card><div class="review-front"><span>Câu hỏi</span><h2>${esc(c.front_text)}</h2>${c.hint?`<p>Gợi ý: ${esc(c.hint)}</p>`:''}<button class="btn btn-soft" data-reveal-answer>Hiện đáp án</button></div><div class="review-back"><span>Đáp án</span><h2>${esc(c.back_text)}</h2><div class="rating-grid">${[['0','Again'],['1','Hard'],['2','Good'],['3','Easy']].map(([r,l])=>`<button class="rating r-${r}" data-rate="${r}" data-card="${c.id}">${l}</button>`).join('')}</div></div></div>`}); started.set(c.id,performance.now()); root.querySelector('[data-reveal-answer]')?.addEventListener('click',()=>root.querySelector('[data-review-card]')?.classList.add('flipped')); root.querySelectorAll('[data-rate]').forEach(b=>b.addEventListener('click',async()=>{setBusy(b,true); try{await api.reviewCard(c.id,{rating:Number(b.dataset.rate),response_time_ms:Math.round(performance.now()-started.get(c.id))}); i++; if(i<cards.length)show(); else{closeModal();toast('Hoàn tất phiên ôn tập!','success');}}catch(e){setBusy(b,false);toast(e.message,'danger')}})); }; show(); }
+// Thứ tự khớp rating 0–3 của backend
+const RATINGS=[['Quên','Không nhớ ra'],['Khó','Nhớ ra chậm'],['Nhớ','Nhớ đúng'],['Dễ','Nhớ ngay']];
 
-export async function openPlan(id,{onClose}={}){ const p=await api.getStudyPlan(id); modal({title:p.title,wide:true,onClose,body:`<div class="detail-meta">${badge(p.status,statusTone(p.status))}<span>${fmtDate(p.start_date)} → ${fmtDate(p.exam_date)}</span><span>${p.daily_minutes} phút/ngày</span></div><div class="task-list">${p.tasks.map(t=>`<article class="task-row ${t.status==='COMPLETED'?'done':''}"><div><span class="task-date">${fmtDate(t.task_date)}</span><h4>${esc(t.title)}</h4><p>${esc(t.description||'')}</p></div><select class="input task-status" data-task="${t.id}"><option ${t.status==='PENDING'?'selected':''}>PENDING</option><option ${t.status==='IN_PROGRESS'?'selected':''}>IN_PROGRESS</option><option ${t.status==='COMPLETED'?'selected':''}>COMPLETED</option><option ${t.status==='SKIPPED'?'selected':''}>SKIPPED</option></select></article>`).join('')}</div>`}); }
+// onClose(n): n là số thẻ đã chấm, để trang cập nhật lại số thẻ đến hạn
+export async function reviewDue({onClose}={}){
+  const cards=await api.dueCards(100);
+  if(!cards.length){ toast('Hôm nay không còn thẻ nào đến hạn.','success'); return; }
+  let i=0, started=0;
+  const tally=[0,0,0,0];
+  const root=modal({title:'Ôn thẻ đến hạn',cls:'modal-review',onClose:()=>onClose?.(i),body:'<div data-review></div>'});
+  const box=root.querySelector('[data-review]');
+  const show=()=>{
+    const c=cards[i];
+    box.innerHTML=`<div class="review-progress"><p role="status">Thẻ <b>${i+1}</b> trên ${cards.length}</p><div class="attempt-bar" aria-hidden="true"><i style="width:${i/cards.length*100}%"></i></div></div>
+      <div class="review-card" data-review-card><div class="flip-inner">
+        <div class="face face-front review-front"><small>Câu hỏi</small><h3>${esc(c.front_text)}</h3>${c.hint?`<p>Gợi ý: ${esc(c.hint)}</p>`:''}<button type="button" class="btn btn-primary" data-reveal-answer>Hiện đáp án</button></div>
+        <div class="face face-back review-back" inert><small>${esc(c.front_text)}</small><h3>${esc(c.back_text)}</h3><button type="button" class="btn" data-hide-answer>Xem lại câu hỏi</button></div></div></div>
+      <div class="review-foot"><p class="review-hint">Thử tự trả lời trước khi lật thẻ.</p><div class="review-rate" role="group" aria-label="Bạn nhớ thẻ này thế nào?" tabindex="-1"><p>Bạn nhớ thẻ này thế nào?</p><div class="rating-grid">${RATINGS.map(([name,text],r)=>`<button type="button" class="rating r-${r}" data-rate="${r}" data-card="${c.id}"><b>${name}</b><small>${text}</small></button>`).join('')}</div></div></div>`;
+    started=performance.now();
+    const card=box.querySelector('[data-review-card]'), rate=box.querySelector('.review-rate'), rates=[...box.querySelectorAll('[data-rate]')];
+    const flip=on=>{
+      card.classList.toggle('flipped',on);
+      card.querySelector('.review-front').inert=on; card.querySelector('.review-back').inert=!on;
+      if(!on) return card.querySelector('[data-reveal-answer]').focus();
+      rate.classList.add('show'); // đã xem đáp án thì nút chấm ở lại, kể cả khi lật về câu hỏi
+      rate.focus({preventScroll:true});
+      rate.scrollIntoView({block:'nearest'});
+    };
+    card.querySelector('[data-reveal-answer]').addEventListener('click',()=>flip(true));
+    card.querySelector('[data-hide-answer]').addEventListener('click',()=>flip(false));
+    rates.forEach(b=>b.addEventListener('click',async()=>{
+      rates.forEach(x=>{x.disabled=true;});
+      try{
+        await api.reviewCard(c.id,{rating:Number(b.dataset.rate),response_time_ms:Math.round(performance.now()-started)});
+      }catch(err){
+        rates.forEach(x=>{x.disabled=false;});
+        toast(err.status?'Chưa lưu được lần chấm này. Thử lại sau ít phút.':'Không kết nối được máy chủ. Kiểm tra mạng rồi chấm lại.','danger');
+        return;
+      }
+      i++; tally[b.dataset.rate]++;
+      if(!box.isConnected) return onClose?.(i); // đã đóng hộp trong lúc lưu
+      if(i<cards.length) return show();
+      closeModal();
+      toast(`Đã ôn xong ${cards.length} thẻ. ${RATINGS.map(([name],r)=>tally[r]&&`${name} ${tally[r]}`).filter(Boolean).join(', ')}.`,'success',6000);
+    }));
+    if(matchMedia('(pointer: fine)').matches) card.querySelector('[data-reveal-answer]').focus({preventScroll:true});
+  };
+  show();
+}
+
+const TASK_STATUSES=['PENDING','IN_PROGRESS','COMPLETED','SKIPPED'];
+
+export async function openPlan(id,{onClose}={}){
+  const [p,subjects]=await Promise.all([api.getStudyPlan(id),getSubjects().catch(()=>[])]);
+  const subjectName=subjects.find(s=>s.id===p.subject_id)?.name, today=isoDay(), end=p.exam_date||p.start_date;
+  const byDay=new Map();
+  p.tasks.forEach(t=>byDay.set(t.task_date,[...(byDay.get(t.task_date)||[]),t]));
+  if(p.tasks.length&&today>=p.start_date&&today<=end&&!byDay.has(today)) byDay.set(today,[]);
+  const days=[...byDay].sort(([a],[b])=>a<b?-1:1), past=days.filter(([day])=>day<today), next=days.filter(([day])=>day>=today);
+  const dayHtml=([day,tasks])=>`<section class="day ${day===today?'today-page':''}" data-day><header><h3>${day===today?'<em>Hôm nay</em>':''}${new Intl.DateTimeFormat('vi-VN',{weekday:'long',day:'numeric',month:'long'}).format(localDay(day))}</h3>${day===p.exam_date?'<span class="exam-flag">Ngày thi</span>':''}<small data-day-count></small></header>
+    ${tasks.length?tasks.map(t=>taskRow(t,subjectName)).join(''):'<p class="muted">Hôm nay không có nhiệm vụ nào.</p>'}</section>`;
+  const root=modal({title:p.title,wide:true,cls:'modal-plan',onClose,
+    body:`<div class="detail-meta">${badge(p.status,statusTone(p.status))}<span>${dayText(p.start_date)} đến ${dayText(end)}</span><span>${p.daily_minutes} phút mỗi ngày</span></div>
+      ${p.tasks.length?`<div class="plan-progress"><p role="status" data-plan-count></p><div class="attempt-bar" aria-hidden="true"><i></i></div></div>
+      <div class="task-list">${past.length?`<details class="past-days" ${next.length?'':'open'}><summary data-past-count></summary>${past.map(dayHtml).join('')}</details>`:''}${next.map(dayHtml).join('')}</div>`:'<p class="muted">Kế hoạch này chưa có nhiệm vụ nào.</p>'}`});
+  syncPlan(root);
+}
+
+// Control là nhóm nút chọn, vẫn giữ .task-status và data-task để app.js gắn sự kiện như với <select> cũ
+function taskRow(t,subjectName){
+  const {source,tip}=taskSource(t,subjectName), title=esc(taskTitle(t.title));
+  const note=/^\s*Tài liệu:/.test((t.description||'').normalize('NFC'))?'':t.description;
+  return `<article class="task-row" data-status="${t.status}"><div class="task-main"><span class="task-source" ${tip?`title="${esc(tip)}"`:''}>${esc(source)}</span><h4>${title}</h4>${note?`<p>${esc(note)}</p>`:''}<small>${span(Number(t.estimated_minutes)||0)}</small></div>
+    <fieldset class="task-state"><legend class="sr-only">Trạng thái: ${title}</legend>${TASK_STATUSES.map(s=>`<label class="is-${s.toLowerCase()}"><input type="radio" class="task-status" name="task_${t.id}" data-task="${t.id}" value="${s}" ${t.status===s?'checked':''}><span>${esc(label(s))}</span></label>`).join('')}</fieldset></article>`;
+}
+
+// Đếm lại số việc theo data-status của từng dòng; app.js gọi lại sau khi lưu trạng thái
+export function syncPlan(root){
+  const list=root.querySelector('.task-list');
+  if(!list) return;
+  // Việc bỏ qua không còn phải làm nên không tính là còn dở
+  const count=el=>{ const rows=[...el.querySelectorAll('.task-row')].map(r=>r.dataset.status); return {all:rows.length,done:rows.filter(s=>s==='COMPLETED').length,left:rows.filter(s=>s==='PENDING'||s==='IN_PROGRESS').length}; };
+  const total=count(list), past=list.querySelector('.past-days');
+  root.querySelector('[data-plan-count]').innerHTML=`Đã xong <b>${total.done}</b> trên ${total.all} nhiệm vụ`;
+  root.querySelector('.plan-progress i').style.width=`${total.done/total.all*100}%`;
+  list.querySelectorAll('[data-day]').forEach(day=>{ const n=count(day); day.querySelector('[data-day-count]').textContent=!n.all?'':n.left?`Còn ${n.left} việc`:n.done?'Đã xong hết':'Đã bỏ qua'; });
+  if(past){ const n=count(past); past.querySelector('[data-past-count]').textContent=`${past.querySelectorAll('[data-day]').length} ngày đã qua, ${n.left?`còn ${n.left} việc chưa xong`:'không còn việc nào'}`; }
+}
 
 // Form modal factories
 const COVER_COLORS=[['#C8643B','Đất nung'],['#E3A93C','Mật ong'],['#78967A','Xô thơm'],['#3C5A40','Xanh rêu'],['#4F7183','Xanh khói'],['#8A5A73','Mận chín'],['#B84A3A','Đỏ gạch']];
@@ -699,15 +832,16 @@ export async function conversationModal(){
   };
   form.addEventListener('input',sync); sync();
 }
-async function readyDocumentMultiSelect(name='document_ids'){
-  const result=await api.listDocuments({limit:100,offset:0});
-  const documents=(result?.items||[]).filter(doc=>String(doc.status||'').toUpperCase()==='READY');
-
-  if(!documents.length){
-    return `<div class="error-box">Chưa có tài liệu READY. Hãy xử lý tài liệu trước khi tạo học liệu AI.</div>`;
-  }
-
-  return `<select class="input" name="${esc(name)}" multiple size="${Math.min(7,Math.max(3,documents.length))}">${documents.map(doc=>`<option value="${doc.id}">${esc(doc.original_name||doc.title||`Tài liệu #${doc.id}`)} · môn #${doc.subject_id??'—'}</option>`).join('')}</select><small class="muted">Giữ Ctrl/Cmd để chọn nhiều tài liệu.</small>`;
+// Danh sách tài liệu sẵn sàng để đánh dấu. Backend từ chối tài liệu không thuộc môn đã chọn,
+// nên filterDocs chỉ bày tài liệu của môn đó. Trả về số tài liệu đang bày và số đã chọn.
+const readyDocs=async()=>((await api.listDocuments({limit:100,offset:0})).items||[]).filter(d=>String(d.status||'').toUpperCase()==='READY');
+const docPick=(docs,chosen=[])=>docs.length?`<div class="doc-pick">${docs.map(d=>`<label data-subject="${d.subject_id??''}"><input type="checkbox" name="document_ids" value="${d.id}" ${chosen.includes(d.id)?'checked':''}><span>${softName(d.original_name)}</span></label>`).join('')}</div>`:'';
+function filterDocs(form,subject){
+  const rows=[...form.querySelectorAll('.doc-pick label')];
+  rows.forEach(row=>{ row.hidden=Boolean(subject)&&row.dataset.subject!==subject; if(row.hidden) row.querySelector('input').checked=false; });
+  const shown=rows.filter(r=>!r.hidden).length;
+  if(rows.length) rows[0].parentElement.hidden=!shown;
+  return {shown,picked:rows.filter(r=>r.querySelector('input').checked).length};
 }
 
 const QUIZ_MODES=[
@@ -723,13 +857,12 @@ const LEVELS=[['MEDIUM','Vừa'],['EASY','Dễ'],['HARD','Khó']], VISIBILITIES=
 // values: giá trị đã nhập lần trước, dùng khi mở lại form sau một lần tạo hỏng
 export async function generateQuizModal(values={}){
   const x={mode:'v5',title:'Quiz ôn tập',subject_id:selectedSubject(),document_ids:[],question_count:5,difficulty:'MEDIUM',subject_family:'general',max_per_section:2,duration_minutes:15,visibility:'PRIVATE',...values};
-  const [subjectHtml,docs]=await Promise.all([subjectSelect('subject_id',x.subject_id,false),api.listDocuments({limit:100,offset:0})]);
-  const ready=(docs.items||[]).filter(d=>String(d.status||'').toUpperCase()==='READY');
+  const [subjectHtml,ready]=await Promise.all([subjectSelect('subject_id',x.subject_id,false),readyDocs()]);
   const root=modal({title:'Tạo quiz bằng AI',cls:'modal-form',body:`<form id="generate-quiz-form" class="stack-form" novalidate>
     <fieldset class="field"><legend>Kiểu tạo</legend><div class="mode-pick">${QUIZ_MODES.map(([v,name,text,tag])=>`<label><input type="radio" name="mode" value="${v}" ${v===x.mode?'checked':''}><span><b>${name}${tag?` <em>${tag}</em>`:''}</b><small>${text}</small></span></label>`).join('')}</div></fieldset>
     <div class="field"><label for="gq-title">Tiêu đề</label><input class="input" id="gq-title" name="title" required maxlength="300" value="${esc(x.title)}"><p class="field-msg" id="generate-quiz-title-msg" data-hint=""></p></div>
     <div class="field"><label>Môn học <small data-subject-note></small>${subjectHtml}</label><p class="field-msg" id="generate-quiz-subject_id-msg" data-hint=""></p></div>
-    <fieldset class="field"><legend>Tài liệu nguồn</legend>${ready.length?`<div class="doc-pick">${ready.map(d=>`<label data-subject="${d.subject_id??''}"><input type="checkbox" name="document_ids" value="${d.id}" ${x.document_ids.includes(d.id)?'checked':''}><span>${softName(d.original_name)}</span></label>`).join('')}</div>`:''}<p class="field-msg" data-scope role="status"></p><p class="field-msg" id="generate-quiz-document_ids-msg" data-hint=""></p></fieldset>
+    <fieldset class="field"><legend>Tài liệu nguồn</legend>${docPick(ready,x.document_ids)}<p class="field-msg" data-scope role="status"></p><p class="field-msg" id="generate-quiz-document_ids-msg" data-hint=""></p></fieldset>
     <div class="two-col"><div class="field"><label for="gq-count">Số câu</label><input class="input" id="gq-count" type="number" name="question_count" min="1" max="5" value="${x.question_count}"><p class="field-msg" id="generate-quiz-question_count-msg" data-hint=""></p></div>
       <label>Độ khó<select class="input" name="difficulty">${optionList(LEVELS,x.difficulty)}</select></label></div>
     <div class="two-col"><div class="field"><label for="gq-time">Thời lượng (phút)</label><input class="input" id="gq-time" type="number" name="duration_minutes" min="1" value="${x.duration_minutes??''}" placeholder="Để trống là không giới hạn"><p class="field-msg" id="generate-quiz-duration_minutes-msg" data-hint=""></p></div>
@@ -741,17 +874,12 @@ export async function generateQuizModal(values={}){
     <p class="doc-next" data-wait role="status" hidden></p></form>`});
 
   const form=root.querySelector('#generate-quiz-form'), e=form.elements, scope=form.querySelector('[data-scope]');
-  const rows=[...form.querySelectorAll('.doc-pick label')];
   const sync=()=>{
     const v5=e.mode.value==='v5', subject=e.subject_id.value;
     form.querySelectorAll('[data-v5-only]').forEach(el=>{el.hidden=!v5;});
     e.question_count.max=v5?5:50;
     form.querySelector('[data-subject-note]').textContent=e.mode.value==='normal'?'(không bắt buộc)':'';
-    // Backend từ chối tài liệu không thuộc môn đã chọn, nên chỉ bày tài liệu của môn đó
-    let shown=0;
-    rows.forEach(row=>{ const ok=!subject||row.dataset.subject===subject; row.hidden=!ok; if(ok) shown++; else row.querySelector('input').checked=false; });
-    if(rows.length) rows[0].parentElement.hidden=!shown;
-    const n=rows.filter(r=>r.querySelector('input').checked).length;
+    const {shown,picked:n}=filterDocs(form,subject);
     scope.textContent=!ready.length?'Bạn chưa có tài liệu nào sẵn sàng. Hãy tải lên và xử lý tài liệu trước.'
       :!shown?'Môn này chưa có tài liệu nào sẵn sàng.'
       :n?`Đã chọn ${n} tài liệu.`
@@ -891,24 +1019,45 @@ export async function manualQuizModal(){
 }
 
 export async function generateDeckModal(){
-  const [subjectHtml,documentHtml]=await Promise.all([
-    subjectSelect(),
-    readyDocumentMultiSelect('document_ids'),
-  ]);
-
-  modal({
-    title:'Tạo flashcard bằng AI',
-    body:`<form id="generate-deck-form" class="stack-form">
-      <label>Tiêu đề<input class="input" name="title" required value="Flashcards ôn tập"></label>
-      <label>Môn học${subjectHtml}</label>
-      <label>Tài liệu nguồn (tuỳ chọn)${documentHtml}</label>
-      <label>Số thẻ<input class="input" type="number" name="card_count" min="1" max="100" value="20"></label>
-      <button class="btn btn-primary" type="submit">Tạo deck</button>
-    </form>`
-  });
+  const [subjectHtml,ready]=await Promise.all([subjectSelect(),readyDocs()]);
+  const root=modal({title:'Tạo bộ thẻ bằng AI',cls:'modal-form',body:`<form id="generate-deck-form" class="stack-form" novalidate>
+    <div class="field"><label for="gd-title">Tiêu đề</label><input class="input" id="gd-title" name="title" required maxlength="300" value="Flashcards ôn tập"><p class="field-msg" id="generate-deck-title-msg" data-hint=""></p></div>
+    <label>Môn học${subjectHtml}</label>
+    <fieldset class="field"><legend>Tài liệu nguồn</legend>${docPick(ready)}<p class="field-msg" data-scope role="status"></p></fieldset>
+    <div class="field"><label for="gd-count">Số thẻ</label><input class="input" id="gd-count" type="number" name="card_count" min="1" max="100" value="20"><p class="field-msg" id="generate-deck-card_count-msg" data-hint="Từ 1 đến 100 thẻ. Càng nhiều thẻ, AI soạn càng lâu.">Từ 1 đến 100 thẻ. Càng nhiều thẻ, AI soạn càng lâu.</p></div>
+    <p class="form-error" data-form-error role="alert" hidden></p>
+    <button class="btn btn-primary btn-block" type="submit">Tạo bộ thẻ</button>
+    <p class="doc-next" data-wait role="status" hidden></p></form>`});
+  const form=root.querySelector('#generate-deck-form'), scope=form.querySelector('[data-scope]');
+  const sync=()=>{
+    const subject=form.elements.subject_id.value, {shown,picked}=filterDocs(form,subject);
+    scope.textContent=!ready.length?'Bạn chưa có tài liệu nào sẵn sàng. Hãy tải lên và xử lý tài liệu trước.'
+      :!shown?'Môn này chưa có tài liệu nào sẵn sàng.'
+      :picked?`Đã chọn ${picked} tài liệu.`:`Chưa chọn tài liệu: AI dùng mọi tài liệu ${subject?'của môn này':'của bạn'}.`;
+  };
+  form.addEventListener('input',sync); sync();
 }
 
-export async function generatePlanModal(){ const today=new Date().toISOString().slice(0,10); const exam=new Date(Date.now()+14*864e5).toISOString().slice(0,10); modal({title:'Tạo kế hoạch học',body:`<form id="generate-plan-form" class="stack-form"><label>Tiêu đề<input class="input" name="title" required value="Kế hoạch ôn thi"></label><label>Môn học${await subjectSelect()}</label><div class="two-col"><label>Ngày bắt đầu<input class="input" type="date" name="start_date" value="${today}" required></label><label>Ngày thi<input class="input" type="date" name="exam_date" value="${exam}" required></label></div><label>Phút/ngày<input class="input" type="number" name="daily_minutes" min="1" max="720" value="60"></label><button class="btn btn-primary" type="submit">Tạo kế hoạch</button></form>`}); }
+export async function generatePlanModal(){
+  const subjectHtml=await subjectSelect();
+  const root=modal({title:'Tạo kế hoạch học',cls:'modal-form',body:`<form id="generate-plan-form" class="stack-form" novalidate>
+    <div class="field"><label for="gp-title">Tiêu đề</label><input class="input" id="gp-title" name="title" required maxlength="300" value="Kế hoạch ôn thi"><p class="field-msg" id="generate-plan-title-msg" data-hint=""></p></div>
+    <div class="field"><label>Môn học${subjectHtml}</label><p class="field-msg" data-scope role="status"></p></div>
+    <div class="two-col"><div class="field"><label for="gp-start">Ngày bắt đầu</label><input class="input" id="gp-start" type="date" name="start_date" value="${isoDay()}" required><p class="field-msg" id="generate-plan-start_date-msg" data-hint=""></p></div>
+      <div class="field"><label for="gp-exam">Ngày thi</label><input class="input" id="gp-exam" type="date" name="exam_date" value="${isoDay(new Date(Date.now()+14*864e5))}" required><p class="field-msg" id="generate-plan-exam_date-msg" data-hint=""></p></div></div>
+    <div class="field"><label for="gp-minutes">Số phút học mỗi ngày</label><input class="input" id="gp-minutes" type="number" name="daily_minutes" min="1" max="720" value="60"><p class="field-msg" id="generate-plan-daily_minutes-msg" data-hint=""></p></div>
+    <p class="doc-next" data-sum role="status"></p>
+    <p class="form-error" data-form-error role="alert" hidden></p>
+    <button class="btn btn-primary btn-block" type="submit">Tạo kế hoạch</button></form>`});
+  const form=root.querySelector('#generate-plan-form'), e=form.elements;
+  const sync=()=>{
+    form.querySelector('[data-scope]').textContent=e.subject_id.value?'Chia lịch cho mọi tài liệu đã sẵn sàng của môn này.':'Không gắn môn thì chia lịch cho mọi tài liệu đã sẵn sàng của bạn.';
+    const n=e.start_date.value&&e.exam_date.value?daysBetween(e.start_date.value,e.exam_date.value)+1:0, min=Number(e.daily_minutes.value), sum=form.querySelector('[data-sum]');
+    sum.hidden=!(n>0&&min>0);
+    sum.textContent=`${n} ngày, mỗi ngày khoảng ${span(min)}.`;
+  };
+  form.addEventListener('input',sync); sync();
+}
 export async function publishCommunityModal(){ const [quizzes,decks]=await Promise.all([api.listQuizzes({limit:100}),api.listDecks(100)]); modal({title:'Chia sẻ tài nguyên',body:`<form id="community-form" class="stack-form"><label>Loại<select class="input" name="resource_type" data-resource-type><option value="QUIZ">Quiz</option><option value="FLASHCARD_DECK">Flashcard deck</option></select></label><label>Quiz<select class="input" name="quiz_id" data-quiz-select>${quizzes.map(q=>`<option value="${q.id}">${esc(q.title)}</option>`).join('')}</select></label><label class="hidden" data-deck-label>Deck<select class="input" name="flashcard_deck_id">${decks.map(d=>`<option value="${d.id}">${esc(d.title)}</option>`).join('')}</select></label><label>Tiêu đề bài chia sẻ<input class="input" name="title"></label><label>Mô tả<textarea class="input" name="description" rows="3"></textarea></label><button class="btn btn-primary" type="submit">Publish</button></form>`}); }
 export async function exportModal(){
  const [quizzes,decks,plans]=await Promise.all([
