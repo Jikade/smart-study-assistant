@@ -1,6 +1,6 @@
 // Design tokens của Smart Study, chốt từ frontend/redesign-preview.html.
 // Bản web tương ứng: frontend/src/tokens.css. Đổi màu ở file này thì đổi cả bên kia.
-// CHƯA nối vào theme.dart; chưa màn hình nào dùng.
+// theme.dart dựng giao diện sáng, tối từ các giá trị ở đây.
 import 'package:flutter/material.dart';
 
 /// Màu và bóng đổ theo chế độ sáng, tối: `final c = StudyColors.of(context);`
@@ -493,8 +493,7 @@ abstract final class StudyMotion {
 
 /// Thang chữ 13, 14, 16, 18, 22, 28, 36 giống web (48 chỉ dùng ở Landing).
 ///
-/// Hai font chưa được đóng gói trong pubspec.yaml. Cho tới lúc đó Flutter tự
-/// dùng font hệ thống, vẫn đủ dấu tiếng Việt.
+/// Font nằm trong assets/fonts. [display] chỉ có độ đậm 700, [body] có 400, 500, 600, 700.
 abstract final class StudyType {
   static const display = 'BricolageGrotesque';
   static const body = 'BeVietnamPro';

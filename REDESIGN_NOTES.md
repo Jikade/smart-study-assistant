@@ -2,7 +2,7 @@
 
 Nhánh `redesign-ui`, so với `main`. File này ghi các thay đổi về hành vi, dữ liệu gửi đi, lời gọi API, thư viện và test. Đổi màu, chữ, bố cục không ghi ở đây. Mỗi lượt làm xong một trang đều cập nhật file này.
 
-Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `frontend/src/state.js`. Mobile mới có thêm `lib/core/tokens.dart`, chưa màn hình nào dùng.
+Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `frontend/src/state.js`. Mobile chưa sửa `lib/core/api.dart` và `android/`.
 
 ## Khung chung (commit `a2daa60`)
 
@@ -162,6 +162,20 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 
 - Nhãn "Public" ở Developer giữ nguyên tiếng Anh như `main`. Lý do: bảng dịch `LABELS` đã đổi nhầm nó thành "Công khai".
 - Địa chỉ sai thì ghi "Không có trang nào ở địa chỉ …" thay cho chỉ ghi địa chỉ.
+
+## Mobile: nền tảng (lượt M1, chưa commit)
+
+- Nhúng font vào `assets/fonts`: Bricolage Grotesque 700, Be Vietnam Pro 400, 500, 600, 700, khoảng 575 KB, kèm giấy phép OFL. Không thêm package nào. Lý do: cùng chữ với web và không cần mạng.
+- Thêm `assets/textures/grain.png` (15 KB) làm vân giấy dùng chung.
+- `theme.dart` dựng bản sáng và bản tối từ `tokens.dart`. Cách lưu lựa chọn (`theme_mode`) giữ nguyên.
+- Các hằng `brand`, `brandDeep`, `accent`, `muted`, `line` được giữ cho các màn hình chưa làm lại, đổi sang một sắc độ dùng chung cho cả sáng và tối. Lý do: chúng nằm trong biểu thức `const` nên không đổi theo chế độ được. Tương phản của chữ `muted` mới ở mức tạm; làm lại màn hình nào thì đổi màn hình đó sang `StudyColors.of(context)`, xong hết thì xóa các hằng này. Đã bỏ `ink` và `canvas` vì không còn nơi dùng.
+- `Pressable` nghiêng theo ngón tay thay cho thu nhỏ; bắt đầu cuộn thì thả ra. Không chặn sự kiện chạm của phần tử con.
+- `Reveal`, `Pressable`, `Floating`, `CountUp` và thanh điều hướng tắt chuyển động khi máy bật giảm chuyển động. Lý do: trước đây không xét tới.
+- `CountUp` có dấu chấm ngăn hàng nghìn, ví dụ 1.340.
+- Thanh điều hướng tự vẽ thay cho `NavigationBar`, vẫn 5 tab, thứ tự và nhãn như cũ. Trình đọc màn hình vẫn nhận ra tab đang chọn.
+- Ba nút chọn giao diện sáng, tự động, tối có thêm tooltip. Lý do: chúng chỉ có hình.
+- Trang chủ và Cá nhân mới đổi màu và cỡ chữ, bố cục chưa làm lại. Bỏ dòng "CHÀO MỪNG TRỞ LẠI" trên lời chào.
+- `test/widget_test.dart` hỏng sẵn từ `main` (gọi `MyApp`), không sửa. Chạy `flutter test` cả thư mục thì lỗi biên dịch này kéo theo báo lỗi nạp `advanced_test.dart`; chạy riêng các file còn lại thì đạt 9 trên 9.
 
 ## Nút và thao tác mới được giữ lại có chủ ý
 
