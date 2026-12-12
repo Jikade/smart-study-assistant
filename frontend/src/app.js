@@ -5,6 +5,7 @@ import {
   setBusy,
   closeModal,
   confirmModal,
+  requestCloseModal,
   modal,
   skeletonCards,
   esc,
@@ -18,6 +19,8 @@ import {
   uploadModal,
   conversationModal,
   generateQuizModal,
+  manualQuizModal,
+  readManualQuestions,
   generateDeckModal,
   generatePlanModal,
   publishCommunityModal,
@@ -237,7 +240,9 @@ function bindEvents() {
   );
 
   on("[data-generate-quiz]", "click", () =>
-    generateQuizModal().then(bindModalEvents),
+    generateQuizModal()
+      .then(bindModalEvents)
+      .catch((err) => toast(serverMessage(err), "danger")),
   );
   on("[data-create-quiz]", "click", openManualQuizModal);
   on("[data-quiz-id]", "click", (e) =>
@@ -324,13 +329,16 @@ function bindModalEvents() {
   document
     .getElementById("subject-form")
     ?.addEventListener("submit", submitSubject);
-  for (const [id, field] of [
-    ["subject-form", "name"],
-    ["upload-form", "file"],
+  for (const id of [
+    "subject-form",
+    "upload-form",
+    "generate-quiz-form",
+    "manual-quiz-form",
   ]) {
     const form = document.getElementById(id);
-    form?.addEventListener("input", () => {
-      fieldError(form, field, "");
+    form?.addEventListener("input", (e) => {
+      if (id !== "manual-quiz-form" || e.target.name === "title")
+        fieldError(form, e.target.name, "");
       formError(form, "");
     });
   }
@@ -368,15 +376,20 @@ function bindModalEvents() {
   document
     .querySelectorAll("[data-embed-doc]")
     .forEach((x) => x.addEventListener("click", embedDoc));
-  document.querySelectorAll("[data-start-quiz]").forEach((x) =>
-    x.addEventListener("click", (e) =>
-      startQuiz(Number(e.currentTarget.dataset.startQuiz))
+  // Chỉ gắn nút trong hộp thoại, như với [data-process-doc] ở trên
+  document.querySelectorAll("#modal-root [data-start-quiz]").forEach((x) =>
+    x.addEventListener("click", () => {
+      setBusy(x, true, "Đang mở đề…");
+      startQuiz(Number(x.dataset.startQuiz))
         .then(bindModalEvents)
-        .catch((err) => toast(err.message, "danger")),
-    ),
+        .catch((err) => {
+          setBusy(x, false);
+          toast(quizMessage(err), "danger");
+        });
+    }),
   );
   document
-    .querySelectorAll("[data-publish-quiz]")
+    .querySelectorAll("#modal-root [data-publish-quiz]")
     .forEach((x) => x.addEventListener("click", publishQuiz));
   document
     .querySelectorAll(".task-status")
@@ -408,9 +421,10 @@ function fieldError(form, name, message) {
   const msg = document.getElementById(
     `${form.id.replace("-form", "")}-${name}-msg`,
   );
-  if (!input || !msg) return;
-  if (message) input.setAttribute("aria-invalid", "true");
-  else input.removeAttribute("aria-invalid");
+  if (!msg) return;
+  // Nhóm ô đánh dấu cùng tên trả về RadioNodeList, không có setAttribute
+  if (message) input?.setAttribute?.("aria-invalid", "true");
+  else input?.removeAttribute?.("aria-invalid");
   msg.classList.toggle("field-error", Boolean(message));
   msg.innerHTML = message
     ? `${icon("alert")}${esc(message)}`
@@ -850,309 +864,340 @@ async function askQuestion(id, question, topK) {
 }
 
 function openManualQuizModal() {
-  modal({
-    title: "Tạo quiz thủ công",
-    body: `<form id="manual-quiz-form" class="stack-form"><label>Tiêu đề<input class="input" name="title" required value="Quiz thủ công"></label><label>Subject ID (tuỳ chọn)<input class="input" type="number" name="subject_id" min="1"></label><div class="two-col"><label>Độ khó<select class="input" name="difficulty"><option>MEDIUM</option><option>EASY</option><option>HARD</option><option>MIXED</option></select></label><label>Visibility<select class="input" name="visibility"><option>PRIVATE</option><option>UNLISTED</option><option>PUBLIC</option></select></label></div><label>Questions JSON<textarea class="input code-input" name="questions" rows="13">[\n  {\n    "question_text": "Ví dụ: Khái niệm nào đúng?",\n    "difficulty": "MEDIUM",\n    "points": 1,\n    "options": [\n      {"option_key":"A","option_text":"Đáp án A","is_correct":true,"position":1},\n      {"option_key":"B","option_text":"Đáp án B","is_correct":false,"position":2},\n      {"option_key":"C","option_text":"Đáp án C","is_correct":false,"position":3},\n      {"option_key":"D","option_text":"Đáp án D","is_correct":false,"position":4}\n    ]\n  }\n]</textarea></label><button class="btn btn-primary" type="submit">Tạo quiz</button></form>`,
-  });
-  bindModalEvents();
+  return manualQuizModal()
+    .then(bindModalEvents)
+    .catch((err) => toast(serverMessage(err), "danger"));
 }
+const quizMessage = (err) =>
+  serverMessage(err, {
+    400: "Quiz này chưa được xuất bản nên chưa làm được.",
+    404: "Quiz này không còn nữa. Tải lại trang để cập nhật danh sách.",
+  });
+
 async function submitManualQuiz(e) {
   e.preventDefault();
+  const form = e.currentTarget;
   const btn = e.submitter;
-  setBusy(btn, true);
-  const fd = new FormData(e.currentTarget);
+  const fd = new FormData(form);
+  const title = fd.get("title").trim();
+  if (!title) {
+    fieldError(form, "title", "Nhập tiêu đề quiz");
+    form.elements.title.focus();
+    return;
+  }
+  const questions = readManualQuestions();
+  if (!questions) return;
+  setBusy(btn, true, "Đang tạo quiz…");
   try {
     const payload = {
-      title: fd.get("title"),
+      title,
       difficulty: fd.get("difficulty"),
       visibility: fd.get("visibility"),
       subject_id: fd.get("subject_id") ? Number(fd.get("subject_id")) : null,
       document_ids: [],
-      questions: JSON.parse(fd.get("questions")),
+      questions,
     };
     await api.createQuiz(payload);
     closeModal();
     toast("Đã tạo quiz thủ công", "success");
     render();
   } catch (err) {
-    toast(err.message, "danger");
     setBusy(btn, false);
+    formError(
+      form,
+      serverMessage(err, {
+        404: "Môn học này không còn nữa. Hãy chọn môn khác.",
+        422: "Có câu hỏi chưa hợp lệ. Mỗi câu cần nội dung, đúng 4 đáp án và một đáp án đúng.",
+      }),
+    );
   }
 }
+
+// Kiểm tra trước khi gửi, theo đúng điều kiện của backend. Trả về true nếu gửi được.
+function checkQuizForm(form, x) {
+  const v5 = x.mode === "v5";
+  const max = v5 ? 5 : 50;
+  const whole = (n, min, top) => Number.isInteger(n) && n >= min && n <= top;
+  const errors = {
+    title: x.title ? "" : "Nhập tiêu đề quiz",
+    subject_id:
+      x.subject_id || x.mode === "normal" ? "" : "Kiểu tạo này cần chọn môn học",
+    document_ids: !v5
+      ? ""
+      : !x.document_ids.length
+        ? "Chọn ít nhất một tài liệu đã sẵn sàng"
+        : x.document_ids.length > 20
+          ? "Chỉ chọn tối đa 20 tài liệu"
+          : "",
+    question_count: whole(x.question_count, 1, max)
+      ? ""
+      : `Nhập số câu từ 1 đến ${max}`,
+    duration_minutes:
+      x.duration_minutes === null || whole(x.duration_minutes, 1, Infinity)
+        ? ""
+        : "Nhập số phút từ 1 trở lên, hoặc để trống",
+    max_per_section:
+      !v5 || whole(x.max_per_section, 1, 50) ? "" : "Nhập số từ 1 đến 50",
+  };
+  for (const [name, message] of Object.entries(errors))
+    fieldError(form, name, message);
+  const first = Object.keys(errors).find((name) => errors[name]);
+  if (first)
+    form.querySelector(`[name="${first}"]`)?.focus();
+  return !first;
+}
+
 async function submitGenerateQuiz(e) {
   e.preventDefault();
-  const btn = e.submitter;
   const form = e.currentTarget;
-  setBusy(btn, true, "Đang tạo quiz…");
-
+  const btn = e.submitter;
   const fd = new FormData(form);
-  const mode = String(fd.get("mode") || "v5");
-  const subjectId = fd.get("subject_id") ? Number(fd.get("subject_id")) : null;
-  const documentIds = [
-    ...form.querySelectorAll('select[name="document_ids"] option:checked'),
-  ]
-    .map((option) => Number(option.value))
-    .filter(Number.isFinite);
-  const questionCount = Number(fd.get("question_count") || 5);
-  const difficulty = String(fd.get("difficulty") || "MEDIUM");
-  const durationMinutes = fd.get("duration_minutes")
-    ? Number(fd.get("duration_minutes"))
-    : null;
+  const values = {
+    mode: String(fd.get("mode") || "v5"),
+    title: fd.get("title").trim(),
+    subject_id: Number(fd.get("subject_id")) || null,
+    document_ids: fd.getAll("document_ids").map(Number),
+    question_count: Number(fd.get("question_count")),
+    difficulty: String(fd.get("difficulty") || "MEDIUM"),
+    duration_minutes: fd.get("duration_minutes")
+      ? Number(fd.get("duration_minutes"))
+      : null,
+    visibility: String(fd.get("visibility") || "PRIVATE"),
+    subject_family: String(fd.get("subject_family") || "general"),
+    max_per_section: Number(fd.get("max_per_section") || 2),
+  };
+  if (!checkQuizForm(form, values)) return;
+
+  const { mode, visibility, subject_family, max_per_section, ...common } = values;
+  setBusy(btn, true, "Đang tạo quiz…");
+  const wait = form.querySelector("[data-wait]");
+  const started = Date.now();
+  // AI soạn câu hỏi có thể mất vài phút: báo để người dùng biết trang không treo
+  const timer = setInterval(() => {
+    const seconds = Math.floor((Date.now() - started) / 1000);
+    if (seconds < 4) return;
+    wait.hidden = false;
+    if (seconds === 4 || !wait.textContent)
+      wait.innerHTML = `AI đang đọc tài liệu và soạn câu hỏi, có thể mất vài phút. Bạn cứ đóng hộp này, xong sẽ có thông báo. <span aria-hidden="true"></span>`;
+    wait.querySelector("span").textContent = `Đã chạy ${seconds} giây.`;
+  }, 1000);
 
   try {
     if (mode === "v5") {
-      if (!subjectId) throw new Error("Quiz V5 cần chọn môn học.");
-      if (!documentIds.length)
-        throw new Error("Quiz V5 cần chọn ít nhất một tài liệu READY.");
-
-      const payload = {
-        title: fd.get("title"),
-        subject_id: subjectId,
-        document_ids: documentIds,
-        question_count: Math.max(1, Math.min(5, questionCount)),
-        difficulty,
-        duration_minutes: durationMinutes,
-        visibility: String(fd.get("visibility") || "PRIVATE"),
-        subject_family: String(fd.get("subject_family") || "general"),
-        max_per_section: Number(fd.get("max_per_section") || 2),
-      };
-
+      const payload = { ...common, visibility, subject_family, max_per_section };
       await api.generateQuizV5(payload);
-      closeModal();
-      toast("Quiz V5 deterministic đã được tạo", "success");
-      render();
-      return;
+    } else {
+      const fn =
+        mode === "weak"
+          ? api.generateWeakQuiz
+          : mode === "adaptive"
+            ? api.generateAdaptiveQuiz
+            : mode === "due"
+              ? api.generateDueQuiz
+              : api.generateQuiz;
+      await fn(common);
     }
-
-    const payload = {
-      title: fd.get("title"),
-      subject_id: subjectId,
-      document_ids: documentIds,
-      question_count: questionCount,
-      difficulty,
-      duration_minutes: durationMinutes,
-    };
-
-    const fn =
-      mode === "weak"
-        ? api.generateWeakQuiz
-        : mode === "adaptive"
-          ? api.generateAdaptiveQuiz
-          : mode === "due"
-            ? api.generateDueQuiz
-            : api.generateQuiz;
-
-    await fn(payload);
-    closeModal();
-    toast("AI quiz đã được tạo", "success");
-    render();
+    toast(`Đã tạo ${values.title}`, "success");
+    if (form.isConnected) closeModal();
+    if (currentRoute() === "/quizzes") render();
   } catch (err) {
     console.error("[SSA quiz generation failed]", {
       status: err?.status,
       message: err?.message,
       data: err?.data,
-      mode,
-      subjectId,
-      documentIds,
+      values,
     });
-
-    const status = err?.status || "—";
-    const detail = esc(err?.message || "Không có chi tiết lỗi từ backend");
-    const hint =
-      Number(err?.status) === 422
-        ? "Quiz V5 chỉ lưu khi tạo đủ số câu hợp lệ từ tài liệu đã chọn. Hãy chọn tài liệu READY khác hoặc giảm số câu."
-        : Number(err?.status) === 502
-          ? "Backend đã nhận request nhưng pipeline AI/quality-gate không tạo được dữ liệu hợp lệ."
-          : "Kiểm tra môn học, tài liệu nguồn và terminal backend để xác định nguyên nhân.";
-
-    modal({
-      title: "Không tạo được quiz",
-      body: `<div class="quiz-error-panel"><div class="quiz-error-status"><span>HTTP</span><strong>${esc(status)}</strong></div><div><span class="eyebrow">Chi tiết backend</span><p class="quiz-error-detail">${detail}</p><p class="muted">${esc(hint)}</p></div></div>`,
-      actions: `<button class="btn btn-primary" data-modal-close>Đóng</button>`,
-    });
-    toast(`Tạo quiz thất bại (HTTP ${status})`, "danger");
-    setBusy(btn, false);
+    // Đã đóng form và làm việc khác thì chỉ báo nhanh, không mở hộp chen ngang
+    if (form.isConnected) showQuizError(err, values);
+    else toast(`Không tạo được ${values.title}. ${quizError(err, values).reason}`, "danger", 8000);
+  } finally {
+    clearInterval(timer);
   }
 }
+
+// Đổi lỗi tạo quiz thành lý do dễ hiểu và các cách khắc phục
+function quizError(err, values) {
+  const text = typeof err?.data?.detail === "string" ? err.data.detail : "";
+  const info = err?.data?.detail;
+  const other = "Đổi sang kiểu tạo khác, ví dụ Bám sát tài liệu.";
+  const is = (pattern) => pattern.test(text);
+
+  if (info?.code === "QUIZ_V5_INSUFFICIENT_VALIDATED_QUESTIONS") {
+    const made = Number(info.generated) || 0;
+    return {
+      reason: made
+        ? `Tài liệu đã chọn chỉ đủ cho ${made} câu đạt yêu cầu, bạn cần ${info.requested} câu. Quiz chỉ được lưu khi đủ số câu.`
+        : "Tài liệu đã chọn không có đủ nội dung để đặt câu hỏi đạt yêu cầu.",
+      tips: [
+        made ? `Giảm số câu xuống ${made}.` : "Chọn tài liệu có nhiều khái niệm, sự kiện hoặc số liệu hơn.",
+        "Chọn thêm tài liệu cùng môn.",
+        "Tăng số câu tối đa mỗi phần nếu tài liệu ngắn.",
+      ],
+    };
+  }
+  if (is(/no weak topics/i))
+    return {
+      reason: "Chưa tìm thấy chủ đề yếu nào trong môn này.",
+      tips: ["Làm thêm vài quiz của môn để hệ thống biết phần nào bạn hay sai.", other],
+    };
+  if (is(/no adaptive practice/i))
+    return {
+      reason: "Chưa có chủ đề nào cần luyện thêm, các phần đã đo đều đang nắm vững.",
+      tips: ["Làm thêm quiz ở phần mới của môn.", other],
+    };
+  if (is(/no spaced-practice/i))
+    return {
+      reason: "Hôm nay môn này chưa có phần nào tới lịch ôn lại.",
+      tips: ["Quay lại vào ngày khác, lịch ôn nằm ở trang Phân tích.", other],
+    };
+  if (is(/not accessible|do not belong/i))
+    return {
+      reason: "Có tài liệu không thuộc môn đã chọn hoặc không còn nữa.",
+      tips: ["Chọn lại tài liệu trong đúng môn học.", "Vào trang Tài liệu để xem tài liệu đang gắn với môn nào."],
+    };
+  if (is(/ready|no active chunks|no suitable|source chunk|topic sections/i) && err.status < 500)
+    return {
+      reason: "Chưa có tài liệu nào sẵn sàng và đủ nội dung để soạn câu hỏi.",
+      tips: ["Vào trang Tài liệu, bấm Xử lý cho tài liệu chưa sẵn sàng.", "Chọn một tài liệu khác có nhiều chữ hơn."],
+    };
+  if (is(/subject not found/i))
+    return {
+      reason: "Môn học đã chọn không còn nữa.",
+      tips: ["Tải lại trang rồi chọn môn khác."],
+    };
+  if (err?.status === 503 || is(/not configured/i))
+    return {
+      reason: "Máy chủ chưa cài mô hình AI nên kiểu tạo này chưa dùng được.",
+      tips: ["Dùng kiểu Bám sát tài liệu, kiểu này không cần mô hình AI.", "Báo người quản trị cài mô hình AI."],
+    };
+  if (err?.status === 502)
+    return {
+      reason: "AI chưa soạn được câu hỏi đạt yêu cầu từ tài liệu này, hoặc máy chủ AI đang quá tải.",
+      tips: ["Thử lại sau ít phút.", values.question_count > 1 && "Giảm số câu.", "Chọn tài liệu khác có nội dung rõ ràng hơn.", values.mode !== "v5" && other],
+    };
+  if (!err?.status)
+    return {
+      reason: "Không nhận được phản hồi từ máy chủ. Mạng có thể bị ngắt, hoặc AI chạy quá lâu.",
+      tips: ["Kiểm tra kết nối mạng.", "Tải lại trang Quiz xem quiz đã được tạo chưa trước khi thử lại.", values.question_count > 1 && "Giảm số câu để AI chạy nhanh hơn."],
+    };
+  if (err.status === 422)
+    return {
+      reason: "Có thông tin trong form chưa hợp lệ.",
+      tips: [`Số câu phải từ 1 đến ${values.mode === "v5" ? 5 : 50}.`, "Kiểm tra lại tiêu đề và thời lượng."],
+    };
+  return {
+    reason: "Máy chủ gặp sự cố khi tạo quiz.",
+    tips: ["Thử lại sau ít phút.", other],
+  };
+}
+
+function showQuizError(err, values) {
+  const { reason, tips } = quizError(err, values);
+  const root = modal({
+    title: "Chưa tạo được quiz",
+    body: `<div class="quiz-error-panel">${icon("alert")}<p>${esc(reason)}</p></div><h3 class="quiz-error-tips">Bạn có thể thử</h3><ul class="quiz-error-list">${tips
+      .filter(Boolean)
+      .map((t) => `<li>${esc(t)}</li>`)
+      .join("")}</ul>`,
+    actions: `<button class="btn btn-soft" data-modal-close>Đóng</button><button class="btn btn-primary" data-quiz-retry>Sửa và thử lại</button>`,
+  });
+  root.querySelector("[data-quiz-retry]").addEventListener("click", (e) => {
+    setBusy(e.currentTarget, true, "Đang mở…");
+    generateQuizModal(values)
+      .then(bindModalEvents)
+      .catch((error) => toast(serverMessage(error), "danger"));
+  });
+}
+
 async function publishQuiz(e) {
   const btn = e.currentTarget;
-  setBusy(btn, true);
+  setBusy(btn, true, "Đang xuất bản…");
   try {
     await api.publishQuiz(Number(btn.dataset.publishQuiz));
-    toast("Quiz đã publish", "success");
+    toast("Đã xuất bản quiz", "success");
     closeModal();
     render();
   } catch (err) {
-    toast(err.message, "danger");
+    toast(
+      serverMessage(err, {
+        400: "Chưa xuất bản được. Quiz cần ít nhất một câu, mỗi câu đủ 4 đáp án và một đáp án đúng.",
+        404: "Quiz này không còn nữa. Tải lại trang để cập nhật danh sách.",
+      }),
+      "danger",
+      6000,
+    );
     setBusy(btn, false);
   }
 }
+
+const points = (n) =>
+  Number(n || 0).toLocaleString("vi-VN", { maximumFractionDigits: 2 });
+const RESULT_STATUS = {
+  CORRECT: ["correct", "Đúng", "success", "check"],
+  WRONG: ["wrong", "Sai", "danger", "close"],
+  UNANSWERED: ["unanswered", "Bỏ trống", "neutral", "circle"],
+};
+const resultStatus = (item) =>
+  RESULT_STATUS[String(item.status).toUpperCase()] || RESULT_STATUS.UNANSWERED;
+
 function quizResultQuestionHtml(item) {
-  const status = String(item.status || "UNANSWERED").toUpperCase();
-
-  const statusMeta =
-    status === "CORRECT"
-      ? {
-          label: "Chính xác",
-          short: "Đúng",
-          icon: "✨",
-          badgeClass: "result-status status-correct",
-          cardClass: "result-question result-correct",
-          selectedClass: "answer-correct",
-        }
-      : status === "WRONG"
-        ? {
-            label: "Cần xem lại",
-            short: "Sai",
-            icon: "💡",
-            badgeClass: "result-status status-wrong",
-            cardClass: "result-question result-wrong",
-            selectedClass: "answer-selected-wrong",
-          }
-        : {
-            label: "Chưa trả lời",
-            short: "Bỏ trống",
-            icon: "🕘",
-            badgeClass: "result-status status-unanswered",
-            cardClass: "result-question result-unanswered",
-            selectedClass: "answer-unanswered",
-          };
-
-  const selected = item.selected_option;
-  const correct = item.correct_option;
-
-  const sameAnswer = Boolean(
-    selected && correct && Number(selected.id) === Number(correct.id),
-  );
-
-  const selectedHtml = selected
-    ? `<div class="result-answer ${statusMeta.selectedClass}">
-        <span class="answer-label">Bạn chọn</span>
-        <strong>${esc(selected.option_key)}. ${esc(selected.option_text)}</strong>
-      </div>`
-    : `<div class="result-answer answer-unanswered">
-        <span class="answer-label">Bạn chọn</span>
-        <strong>Chưa chọn đáp án</strong>
-      </div>`;
-
-  const correctHtml = sameAnswer
-    ? ""
-    : `<div class="result-answer answer-correct">
-        <span class="answer-label">Đáp án đúng</span>
-        <strong>${correct ? `${esc(correct.option_key)}. ${esc(correct.option_text)}` : "Không xác định"}</strong>
-      </div>`;
-
-  const explanation = item.explanation
-    ? `<div class="result-explanation">
-        <div class="explanation-head">
-          <span class="explanation-icon">📘</span>
-          <b>Giải thích</b>
-        </div>
-        <p>${esc(item.explanation)}</p>
-      </div>`
-    : "";
-
-  return `<article class="${statusMeta.cardClass}">
-    <div class="result-question-head">
-      <div class="result-question-title-wrap">
-        <span class="result-question-number">Câu ${Number(item.question_order || 0)}</span>
-        <h4>${esc(item.question_text || "")}</h4>
-      </div>
-      <span class="${statusMeta.badgeClass}">
-        <span class="status-icon" aria-hidden="true">${statusMeta.icon}</span>
-        <span>${statusMeta.short}</span>
-      </span>
-    </div>
-
-    <div class="result-answer-grid">
-      ${selectedHtml}
-      ${correctHtml}
-    </div>
-
-    ${explanation}
-
-    <div class="result-question-foot">
-      <small class="result-points">${Number(item.points_awarded || 0).toFixed(1)} / ${Number(item.points_possible || 0).toFixed(1)} điểm</small>
-      <span class="result-tip">${statusMeta.label}</span>
-    </div>
+  const [key, text, tone, iconName] = resultStatus(item);
+  const answer = (cls, title, option) =>
+    `<div class="result-answer ${cls}"><dt>${title}</dt><dd>${option ? `<b>${esc(option.option_key)}</b> ${esc(option.option_text)}` : "Không có"}</dd></div>`;
+  return `<article class="result-question result-${key}" tabindex="-1">
+    <div class="result-question-head"><span>Câu ${Number(item.question_order || 0)}</span><span class="badge badge-${tone}">${icon(iconName)}${text}</span><small>${points(item.points_awarded)}/${points(item.points_possible)} điểm</small></div>
+    <h4>${esc(item.question_text || "")}</h4>
+    <dl>${key === "wrong" ? answer("answer-wrong", "Bạn chọn", item.selected_option) : ""}${answer("answer-correct", key === "correct" ? "Bạn chọn, và đây là đáp án đúng" : "Đáp án đúng", item.correct_option)}</dl>
+    ${item.explanation ? `<div class="result-explanation"><b>Giải thích</b><p>${esc(item.explanation)}</p></div>` : ""}
   </article>`;
 }
 
 function showQuizResult(result) {
   const percentage = Math.max(0, Math.min(100, Number(result.percentage || 0)));
-
-  const correctCount = Number(result.correct_count || 0);
-  const wrongCount = Number(result.wrong_count || 0);
-  const unansweredCount = Number(result.unanswered_count || 0);
-
-  const detail = (result.answers || []).map(quizResultQuestionHtml).join("");
-
-  const celebrationIcon =
-    percentage >= 80 ? "🏆" : percentage >= 50 ? "🎯" : "🌱";
-
-  const encouragement =
+  const answers = result.answers || [];
+  const comment =
     percentage >= 80
-      ? "Bạn làm rất tốt! Hãy tiếp tục giữ phong độ này."
+      ? "Bạn nắm khá chắc phần này."
       : percentage >= 50
-        ? "Kết quả khá ổn. Xem lại các câu sai để tiến bộ nhanh hơn."
-        : "Đừng lo, xem lại từng câu và thử lại là bạn sẽ tiến bộ rất nhanh.";
+        ? "Phần lớn đã ổn. Xem lại các câu sai bên dưới."
+        : "Phần này cần ôn thêm. Đọc giải thích từng câu rồi làm lại.";
+  const count = (n, text, cls) =>
+    `<li class="${cls}"><b>${Number(n || 0)}</b> ${text}</li>`;
 
-  modal({
-    title: "Kết quả quiz",
+  const root = modal({
+    title: "Kết quả bài làm",
     wide: true,
+    cls: "modal-result",
     body: `<div class="result-hero">
-      <div class="result-hero-main">
-        <div class="result-hero-icon" aria-hidden="true">${celebrationIcon}</div>
-        <div class="result-hero-copy">
-          <strong>${percentage.toFixed(1)}%</strong>
-          <span>${Number(result.score || 0).toFixed(1)} / ${Number(result.max_score || 0).toFixed(1)} điểm</span>
-          <p>${encouragement}</p>
-        </div>
-      </div>
-
-      <div class="score-bar score-bar-large">
-        <i style="width:${percentage}%"></i>
-      </div>
-
-      <div class="result-kpis">
-        <div class="result-kpi kpi-correct">
-          <span class="kpi-icon">✅</span>
-          <div><b>${correctCount}</b><small>Câu đúng</small></div>
-        </div>
-        <div class="result-kpi kpi-wrong">
-          <span class="kpi-icon">❌</span>
-          <div><b>${wrongCount}</b><small>Câu sai</small></div>
-        </div>
-        <div class="result-kpi kpi-unanswered">
-          <span class="kpi-icon">📝</span>
-          <div><b>${unansweredCount}</b><small>Bỏ trống</small></div>
-        </div>
-      </div>
+      <p class="result-mark"><strong>${points(result.score)}</strong><span>trên ${points(result.max_score)} điểm</span></p>
+      <div><p class="result-percent">Đạt ${points(percentage)}%</p><p>${comment}</p>
+        <ul class="result-counts">${count(result.correct_count, "câu đúng", "is-correct")}${count(result.wrong_count, "câu sai", "is-wrong")}${count(result.unanswered_count, "bỏ trống", "is-blank")}</ul></div>
     </div>
-
-    <div class="result-review">
-      <div class="result-review-title">
-        <div>
-          <h3>Xem lại từng câu</h3>
-          <p>Biết ngay câu nào đúng, câu nào sai và đáp án đúng để ôn lại nhanh hơn.</p>
-        </div>
-        <span>${(result.answers || []).length} câu</span>
-      </div>
-      ${detail || '<p class="muted">Chưa có dữ liệu chi tiết cho lần làm bài này.</p>'}
-    </div>`,
+    <h3 class="result-review-title">Xem lại từng câu</h3>
+    ${
+      answers.length
+        ? `<nav class="attempt-nav result-nav" aria-label="Tới câu">${answers.map((x, i) => `<button type="button" class="is-${resultStatus(x)[0]}" data-jump="${i}" aria-label="Câu ${i + 1}, ${resultStatus(x)[1].toLowerCase()}">${i + 1}</button>`).join("")}</nav><div class="result-review">${answers.map(quizResultQuestionHtml).join("")}</div>`
+        : '<p class="muted">Chưa có dữ liệu chi tiết cho lần làm bài này.</p>'
+    }`,
     actions:
       '<button class="btn btn-primary" data-modal-close>Hoàn tất</button>',
   });
+  const items = root.querySelectorAll(".result-question");
+  root.querySelectorAll("[data-jump]").forEach((b, i) =>
+    b.addEventListener("click", () => {
+      items[i].scrollIntoView({ behavior: "smooth", block: "start" });
+      items[i].focus({ preventScroll: true });
+    }),
+  );
 }
 
 async function submitAttempt(e) {
   e.preventDefault();
-  const btn = e.submitter;
   const form = e.currentTarget;
+  const btn = e.submitter || form.querySelector("[data-submit-main]");
   const attemptId = Number(form.dataset.attemptId);
-  setBusy(btn, true, "Đang chấm…");
 
-  const answers = [...form.querySelectorAll("fieldset")].map((fs) => {
+  const answers = [...form.querySelectorAll(".attempt-questions fieldset")].map((fs) => {
     const q = fs.querySelector("input[type=radio]");
     const checked = fs.querySelector("input[type=radio]:checked");
     return {
@@ -1161,13 +1206,32 @@ async function submitAttempt(e) {
     };
   });
 
+  const blank = answers.filter((x) => x.selected_option_id === null).length;
+  const bar = form.querySelector("[data-blank-bar]");
+  if (blank && !("submitAnyway" in btn.dataset)) {
+    bar.querySelector("p").textContent = `Còn ${blank} câu chưa trả lời. Câu bỏ trống không được điểm.`;
+    bar.hidden = false;
+    bar.querySelector("[data-goto-blank]").focus();
+    return;
+  }
+
+  formError(form, "");
+  setBusy(btn, true, "Đang chấm…");
   try {
-    await api.submitAttempt(attemptId, answers);
+    await api.submitAttempt(attemptId, answers).catch((err) => {
+      // 409: bài đã nộp ở lần bấm trước nhưng chưa lấy được kết quả, giờ chỉ cần lấy lại
+      if (err.status !== 409) throw err;
+    });
     const result = await api.attemptResult(attemptId);
-    showQuizResult(result);
+    // Đã thoát hộp làm bài trong lúc chờ thì không bật kết quả lên trang khác
+    if (form.isConnected) showQuizResult(result);
   } catch (err) {
-    toast(err.message, "danger");
     setBusy(btn, false);
+    bar.hidden = true;
+    formError(
+      form,
+      `${serverMessage(err, { 404: "Không tìm thấy lượt làm bài này." })} Các câu bạn chọn vẫn còn, bấm Nộp bài để thử lại.`,
+    );
   }
 }
 
@@ -1387,7 +1451,7 @@ window.addEventListener("ssa:auth-expired", () => {
 });
 window.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
-  if (document.querySelector("#modal-root .modal")) closeModal();
+  if (document.querySelector("#modal-root .modal")) requestCloseModal();
   else if (document.querySelector(".mobile-scrim.show")) closeSidebarDrawer();
 });
 

@@ -355,7 +355,29 @@ export async function chatView(){
   return `${head}<div class="chat-layout"><nav class="conversation-list" aria-label="Các cuộc trò chuyện">${chatList.map(c=>`<button class="conversation-item" data-conversation="${c.id}" style="--c:var(${NOTE_PAPERS[c.id%NOTE_PAPERS.length]})"><strong>${esc(convoTitle(c))}</strong>${c.subject?`<span>${esc(c.subject)}</span>`:''}<small>${fmtDate(c.updated_at,true)}</small></button>`).join('')}</nav><section class="chat-panel" id="chat-panel" aria-label="Nội dung trò chuyện">${emptyState('Chọn một cuộc trò chuyện','Bấm vào một tờ ghi chú bên trái để đọc lại hoặc hỏi tiếp.')}</section></div>`;
 }
 
-export async function quizzesView(){ const items=await api.listQuizzes({limit:100}); return `${pageHeader('Quiz','Luyện tập có chủ đích.','Tạo thủ công hoặc dùng AI: normal, weak-topic, adaptive và due.',`<div class="button-cluster">${button('Tạo AI quiz',{iconName:'spark',attrs:'data-generate-quiz'})}${button('Tạo thủ công',{variant:'soft',attrs:'data-create-quiz'})}</div>`)}${items.length?`<div class="card-grid">${items.map(q=>`<article class="surface quiz-card reveal" data-tilt><div class="quiz-top"><span class="quiz-index">${String(q.id).padStart(2,'0')}</span>${badge(q.status,statusTone(q.status))}</div><h3>${esc(q.title)}</h3><p>${esc(q.description||`${q.question_count} câu hỏi`)}</p><div class="meta-row"><span>${esc(q.difficulty)}</span><span>${q.duration_minutes?`${q.duration_minutes} phút`:'Không giới hạn'}</span><span>${esc(q.generation_mode)}</span></div><div class="card-actions">${button('Mở quiz',{variant:'soft',attrs:`data-quiz-id="${q.id}"`})}${q.status!=='PUBLISHED'?button('Publish',{variant:'ghost',attrs:`data-publish-quiz="${q.id}"`}):''}</div></article>`).join('')}</div>`:emptyState('Chưa có quiz','Tạo quiz đầu tiên từ tài liệu của bạn.')}`; }
+/* ── Quiz: mỗi quiz là một phiếu bài tập đục lỗ ── */
+const quizTitles=new Map(); // startAttempt không trả tên quiz nên nhớ lại từ danh sách và trang chi tiết
+const quizTime=q=>q.duration_minutes?`${q.duration_minutes} phút`:'Không giới hạn thời gian';
+
+export async function quizzesView(){
+  // Tên môn chỉ là thông tin phụ: không tải được thì danh sách quiz vẫn hiện
+  const [items,subjects]=await Promise.all([api.listQuizzes({limit:100}),getSubjects().catch(()=>null)]);
+  const names=subjects&&new Map(subjects.map(s=>[s.id,s.name]));
+  const create=`<div class="button-cluster">${button('Tạo thủ công',{variant:'soft',attrs:'data-create-quiz'})}${button('Tạo quiz bằng AI',{iconName:'spark',attrs:'data-generate-quiz'})}</div>`;
+  return `${pageHeader('','Quiz','Tự kiểm tra bằng câu hỏi trắc nghiệm soạn từ tài liệu của bạn.',items.length?create:'')}${items.length
+    ?`<div class="quiz-sheets">${items.map(q=>quizCard(q,names)).join('')}</div>`
+    :`<div class="paper-empty">${emptyState('Chưa có quiz nào','Để AI soạn từ tài liệu của bạn, hoặc tự nhập câu hỏi.',create)}</div>`}`;
+}
+
+function quizCard(q,names){
+  quizTitles.set(q.id,q.title);
+  const title=esc(q.title), name=names?.get(q.subject_id);
+  const subject=!q.subject_id?'<span>Chưa gắn môn học</span>':name?`<span title="${esc(name)}">${esc(name)}</span>`:'<span title="Không tải được danh sách môn">—</span>';
+  return `<article class="quiz-card reveal"><div class="quiz-top">${subject}${badge(q.status,statusTone(q.status))}</div>
+    <h3 title="${title}">${title}</h3>${q.description?`<p>${esc(q.description)}</p>`:''}
+    <dl class="quiz-facts"><div><dt>Số câu</dt><dd>${q.question_count}</dd></div><div><dt>Độ khó</dt><dd>${esc(label(q.difficulty))}</dd></div><div><dt>Thời gian</dt><dd>${q.duration_minutes?`${q.duration_minutes} phút`:'Không giới hạn'}</dd></div><div><dt>Cách tạo</dt><dd>${esc(label(q.generation_mode))}</dd></div></dl>
+    <div class="card-actions">${button('Mở quiz',{variant:'soft',attrs:`data-quiz-id="${q.id}" aria-label="Mở quiz ${title}"`})}${q.status!=='PUBLISHED'?button('Xuất bản',{variant:'ghost',attrs:`data-publish-quiz="${q.id}" aria-label="Xuất bản quiz ${title}"`}):''}</div></article>`;
+}
 
 export async function flashcardsView(){
   // SSA-FE-LR-V1: one auxiliary request must not make the whole page unusable.
@@ -538,9 +560,82 @@ export async function openConversation(id){
   panel.querySelector('[data-chat-messages]')?.scrollTo(0,999999);
 }
 
-export async function openQuiz(id){ const quiz=await api.getQuiz(id); modal({title:quiz.title,wide:true,body:`<div class="detail-meta">${badge(quiz.status,statusTone(quiz.status))}${badge(quiz.difficulty,'neutral')}<span>${quiz.question_count} câu</span><span>${quiz.duration_minutes?quiz.duration_minutes+' phút':'Không giới hạn'}</span></div><div class="question-preview">${(quiz.questions||[]).map((q,i)=>`<article><span class="q-num">${i+1}</span><div><h4>${esc(q.question_text)}</h4><div class="option-preview">${(q.options||[]).map(o=>`<span>${o.option_key}. ${esc(o.option_text)}</span>`).join('')}</div></div></article>`).join('')}</div>`,actions:`${button('Bắt đầu làm',{attrs:`data-start-quiz="${id}"`})}${quiz.status!=='PUBLISHED'?button('Publish',{variant:'soft',attrs:`data-publish-quiz="${id}"`}):''}`}); }
+export async function openQuiz(id){
+  const quiz=await api.getQuiz(id), questions=quiz.questions||[];
+  quizTitles.set(quiz.id,quiz.title);
+  modal({title:quiz.title,wide:true,cls:'modal-quiz',
+    body:`<div class="detail-meta">${badge(quiz.status,statusTone(quiz.status))}<span>${quiz.question_count} câu</span><span>Độ khó: ${esc(label(quiz.difficulty))}</span><span>${quizTime(quiz)}</span><span>${esc(label(quiz.generation_mode))}</span><span>Quyền xem: ${esc(label(quiz.visibility))}</span></div>
+      ${quiz.description?`<p class="quiz-desc">${esc(quiz.description)}</p>`:''}
+      ${questions.length?`<ol class="question-preview">${questions.map(q=>`<li><h3>${esc(q.question_text)}</h3><ul>${(q.options||[]).map(o=>`<li><b>${esc(o.option_key)}</b><span>${esc(o.option_text)}</span></li>`).join('')}</ul></li>`).join('')}</ol>`:'<p class="muted">Quiz này chưa có câu hỏi nên chưa làm được.</p>'}`,
+    actions:`${quiz.status!=='PUBLISHED'?button('Xuất bản',{variant:'soft',attrs:`data-publish-quiz="${id}"`}):''}${button('Bắt đầu làm',{attrs:`data-start-quiz="${id}" ${questions.length?'':'disabled'}`})}`});
+}
 
-export async function startQuiz(id){ closeModal(); const data=await api.startAttempt(id); const answers={}; modal({title:`Làm quiz #${data.quiz_id}`,wide:true,body:`<form id="attempt-form" data-attempt-id="${data.attempt_id}"><div class="attempt-head"><span>Bắt đầu: ${fmtDate(data.started_at,true)}</span><span>${data.duration_minutes?data.duration_minutes+' phút':'Không giới hạn'}</span></div><div class="attempt-questions">${data.questions.map((q,i)=>`<fieldset><legend><b>${i+1}.</b> ${esc(q.question_text)}</legend>${q.options.map(o=>`<label class="quiz-option"><input type="radio" name="q_${q.id}" value="${o.id}"><span><b>${o.option_key}</b>${esc(o.option_text)}</span></label>`).join('')}</fieldset>`).join('')}</div><button class="btn btn-primary btn-block" type="submit">Nộp bài</button></form>`}); }
+// Thanh hỏi lại nằm ngay trong hộp thoại, để không mất những gì đang nhập ở phía sau
+const leaveBar=(text,stay,leave)=>`<div class="leave-bar" data-leave-bar role="alertdialog" aria-label="Xác nhận thoát" hidden><p>${esc(text)}</p><div><button type="button" class="btn btn-soft btn-sm" data-leave-stay>${esc(stay)}</button><button type="button" class="btn btn-danger btn-sm" data-leave-ok>${esc(leave)}</button></div></div>`;
+function leaveGuard(isDirty){
+  const bar=()=>document.querySelector('#modal-root [data-leave-bar]');
+  const bind=root=>{
+    root.querySelector('[data-leave-stay]').addEventListener('click',()=>{ bar().hidden=true; root.querySelector('.modal').focus(); });
+    root.querySelector('[data-leave-ok]').addEventListener('click',closeModal);
+  };
+  const beforeClose=()=>{ if(!isDirty()) return true; bar().hidden=false; bar().querySelector('[data-leave-stay]').focus(); return false; };
+  return {bind,beforeClose};
+}
+
+const clockText=s=>`${pad2(Math.floor(s/60))}:${pad2(s%60)}`;
+
+/* ── Làm bài: cả đề nằm trong một form, mỗi lúc chỉ hiện một câu ── */
+export async function startQuiz(id){
+  const data=await api.startAttempt(id), total=data.questions.length;
+  const guard=leaveGuard(()=>true);
+  let timer=null;
+  const root=modal({title:quizTitles.get(data.quiz_id)||'Làm quiz',wide:true,cls:'modal-exam',beforeClose:guard.beforeClose,onClose:()=>clearInterval(timer),
+    body:`<form id="attempt-form" data-attempt-id="${data.attempt_id}" novalidate>
+      <div class="attempt-head"><p><b data-answered>0</b> trên ${total} câu đã trả lời</p><p class="attempt-clock" data-clock>${data.duration_minutes?`${icon('clock')}<span>Còn <b>${clockText(data.duration_minutes*60)}</b></span>`:'Không giới hạn thời gian'}</p><div class="attempt-bar" aria-hidden="true"><i></i></div><span class="sr-only" role="status" data-clock-say></span></div>
+      <nav class="attempt-nav" aria-label="Chọn câu">${data.questions.map((q,i)=>`<button type="button" data-goto="${i}" aria-label="Câu ${i+1}">${i+1}</button>`).join('')}</nav>
+      <div class="attempt-questions">${data.questions.map((q,i)=>`<fieldset tabindex="-1" ${i?'hidden':''}><legend><small>Câu ${i+1} trên ${total}</small>${esc(q.question_text)}</legend>${q.options.map(o=>`<label class="quiz-option"><input type="radio" name="q_${q.id}" value="${o.id}"><b>${esc(o.option_key)}</b><span>${esc(o.option_text)}</span></label>`).join('')}</fieldset>`).join('')}</div>
+      <p class="form-error" data-form-error role="alert" hidden></p>
+      <div class="attempt-blank" data-blank-bar role="alert" hidden><p></p><div><button type="button" class="btn btn-soft btn-sm" data-goto-blank>Làm tiếp</button><button type="submit" class="btn btn-primary btn-sm" data-submit-anyway>Nộp luôn</button></div></div>
+      ${leaveBar('Thoát bây giờ thì các câu đã chọn sẽ mất và bài không được chấm.','Làm tiếp','Thoát, bỏ bài này')}
+      <div class="attempt-foot">${button('Câu trước',{variant:'soft',attrs:'type="button" data-step="-1"'})}${button('Câu tiếp',{variant:'soft',attrs:'type="button" data-step="1"'})}${button('Nộp bài',{attrs:'type="submit" data-submit-main'})}</div></form>`});
+  guard.bind(root);
+
+  const form=root.querySelector('#attempt-form'), sets=[...form.querySelectorAll('fieldset')], nav=[...form.querySelectorAll('[data-goto]')];
+  const blankBar=form.querySelector('[data-blank-bar]'), isDone=f=>Boolean(f.querySelector(':checked'));
+  let at=0;
+  const sync=()=>{
+    const done=sets.filter(isDone).length;
+    form.querySelector('[data-answered]').textContent=done;
+    form.querySelector('.attempt-bar i').style.width=`${total?done/total*100:0}%`;
+    nav.forEach((b,i)=>{ const ok=isDone(sets[i]); b.classList.toggle('done',ok); b.setAttribute('aria-label',`Câu ${i+1}, ${ok?'đã trả lời':'chưa trả lời'}`); if(i===at) b.setAttribute('aria-current','true'); else b.removeAttribute('aria-current'); });
+    form.querySelector('[data-step="-1"]').disabled=at===0;
+    form.querySelector('[data-step="1"]').disabled=at>=total-1;
+    // Còn câu để làm thì "Câu tiếp" là nút nổi, tới câu cuối hoặc làm đủ thì tới lượt "Nộp bài"
+    const finish=at>=total-1||done===total;
+    form.querySelector('[data-submit-main]').className=`btn btn-${finish?'primary':'ghost'}`;
+    form.querySelector('[data-step="1"]').className=`btn btn-${finish?'soft':'primary'}`;
+  };
+  const go=i=>{ at=Math.max(0,Math.min(total-1,i)); sets.forEach((f,k)=>{f.hidden=k!==at;}); blankBar.hidden=true; sync(); sets[at]?.focus({preventScroll:true}); root.querySelector('.modal').scrollTo({top:0}); };
+  nav.forEach((b,i)=>b.addEventListener('click',()=>go(i)));
+  form.querySelectorAll('[data-step]').forEach(b=>b.addEventListener('click',()=>go(at+Number(b.dataset.step))));
+  form.querySelector('[data-goto-blank]').addEventListener('click',()=>go(sets.findIndex(f=>!isDone(f))));
+  form.addEventListener('change',()=>{ blankBar.hidden=true; sync(); });
+  // Enter trên một đáp án chuyển sang câu tiếp, tránh lỡ tay nộp bài
+  form.addEventListener('keydown',e=>{ if(e.key==='Enter'&&e.target.type==='radio'){ e.preventDefault(); e.target.checked=true; sync(); if(at<total-1) go(at+1); } });
+  sync();
+
+  if(data.duration_minutes){
+    const end=Date.now()+data.duration_minutes*60000, clock=form.querySelector('[data-clock]'), say=form.querySelector('[data-clock-say]');
+    let warned=false;
+    timer=setInterval(()=>{
+      const left=Math.max(0,Math.ceil((end-Date.now())/1000));
+      clock.classList.toggle('low',left<=60);
+      if(left<=60&&left>0&&!warned){ warned=true; say.textContent='Còn một phút'; }
+      if(left) clock.querySelector('b').textContent=clockText(left);
+      else{ clearInterval(timer); clock.querySelector('span:last-child').textContent='Hết giờ, hãy nộp bài'; say.textContent='Hết giờ, hãy nộp bài'; }
+    },500);
+  }
+}
 
 export async function openDeck(id){ const deck=await api.getDeck(id); modal({title:deck.title,wide:true,body:`<div class="detail-meta">${badge(deck.status,statusTone(deck.status))}${badge(deck.generation_mode,'neutral')}<span>${deck.cards?.length||0} thẻ</span></div><div class="flash-grid">${(deck.cards||[]).map(c=>`<div class="flashcard-mini" tabindex="0"><div><span>Mặt trước</span><strong>${esc(c.front_text)}</strong></div><div><span>Mặt sau</span><strong>${esc(c.back_text)}</strong>${c.hint?`<small>Hint: ${esc(c.hint)}</small>`:''}</div></div>`).join('')}</div>`}); }
 
@@ -615,64 +710,184 @@ async function readyDocumentMultiSelect(name='document_ids'){
   return `<select class="input" name="${esc(name)}" multiple size="${Math.min(7,Math.max(3,documents.length))}">${documents.map(doc=>`<option value="${doc.id}">${esc(doc.original_name||doc.title||`Tài liệu #${doc.id}`)} · môn #${doc.subject_id??'—'}</option>`).join('')}</select><small class="muted">Giữ Ctrl/Cmd để chọn nhiều tài liệu.</small>`;
 }
 
-export async function generateQuizModal(){
-  const [subjectHtml,documentHtml]=await Promise.all([
-    subjectSelect('subject_id',selectedSubject(),false),
-    readyDocumentMultiSelect('document_ids'),
-  ]);
+const QUIZ_MODES=[
+  ['v5','Bám sát tài liệu','Lấy câu hỏi thẳng từ nội dung tài liệu, tạo nhanh. Từ 1 đến 5 câu.','Nên dùng'],
+  ['normal','AI tự soạn','AI đọc tài liệu rồi viết câu hỏi. Chậm hơn, tối đa 50 câu.'],
+  ['weak','Chủ đề yếu','Tập trung vào phần bạn hay làm sai.'],
+  ['adaptive','Thích ứng','Ưu tiên phần bạn chưa nắm vững qua các lần làm trước.'],
+  ['due','Đến hạn ôn','Hỏi lại các phần đã tới lịch ôn hôm nay.'],
+];
+const optionList=(items,value)=>items.map(([v,text])=>`<option value="${v}" ${v===value?'selected':''}>${text}</option>`).join('');
+const LEVELS=[['MEDIUM','Vừa'],['EASY','Dễ'],['HARD','Khó']], VISIBILITIES=[['PRIVATE','Riêng tư'],['UNLISTED','Ai có liên kết'],['PUBLIC','Công khai']];
 
-  modal({
-    title:'Tạo quiz',
-    body:`<form id="generate-quiz-form" class="stack-form">
-      <label>Kiểu tạo
-        <select class="input" name="mode">
-          <option value="v5">V5 Deterministic (khuyến nghị)</option>
-          <option value="normal">AI V4 / Normal</option>
-          <option value="weak">Weak topic</option>
-          <option value="adaptive">Adaptive</option>
-          <option value="due">Due</option>
-        </select>
-      </label>
-      <label>Tiêu đề<input class="input" name="title" required value="Quiz ôn tập"></label>
-      <label>Môn học${subjectHtml}</label>
-      <label>Tài liệu nguồn${documentHtml}</label>
-      <div class="two-col">
-        <label>Số câu<input class="input" type="number" name="question_count" min="1" max="5" value="5"></label>
-        <label>Độ khó
-          <select class="input" name="difficulty">
-            <option>MEDIUM</option>
-            <option>EASY</option>
-            <option>HARD</option>
-          </select>
-        </label>
-      </div>
-      <div class="two-col">
-        <label>Nhóm môn
-          <select class="input" name="subject_family">
-            <option value="general">General</option>
-            <option value="history">History</option>
-            <option value="economics">Economics</option>
-            <option value="biology">Biology</option>
-            <option value="physics">Physics</option>
-            <option value="geography">Geography</option>
-          </select>
-        </label>
-        <label>Tối đa / section<input class="input" type="number" name="max_per_section" min="1" max="50" value="2"></label>
-      </div>
-      <div class="two-col">
-        <label>Thời lượng (phút)<input class="input" type="number" name="duration_minutes" min="1" value="15"></label>
-        <label>Quyền xem
-          <select class="input" name="visibility">
-            <option value="PRIVATE">PRIVATE</option>
-            <option value="UNLISTED">UNLISTED</option>
-            <option value="PUBLIC">PUBLIC</option>
-          </select>
-        </label>
-      </div>
-      <p class="muted">V5 yêu cầu ít nhất một tài liệu READY và hỗ trợ 1–5 câu. Các mode V4 vẫn được giữ để tương thích.</p>
-      <button class="btn btn-primary" type="submit">Tạo quiz</button>
-    </form>`
+// values: giá trị đã nhập lần trước, dùng khi mở lại form sau một lần tạo hỏng
+export async function generateQuizModal(values={}){
+  const x={mode:'v5',title:'Quiz ôn tập',subject_id:selectedSubject(),document_ids:[],question_count:5,difficulty:'MEDIUM',subject_family:'general',max_per_section:2,duration_minutes:15,visibility:'PRIVATE',...values};
+  const [subjectHtml,docs]=await Promise.all([subjectSelect('subject_id',x.subject_id,false),api.listDocuments({limit:100,offset:0})]);
+  const ready=(docs.items||[]).filter(d=>String(d.status||'').toUpperCase()==='READY');
+  const root=modal({title:'Tạo quiz bằng AI',cls:'modal-form',body:`<form id="generate-quiz-form" class="stack-form" novalidate>
+    <fieldset class="field"><legend>Kiểu tạo</legend><div class="mode-pick">${QUIZ_MODES.map(([v,name,text,tag])=>`<label><input type="radio" name="mode" value="${v}" ${v===x.mode?'checked':''}><span><b>${name}${tag?` <em>${tag}</em>`:''}</b><small>${text}</small></span></label>`).join('')}</div></fieldset>
+    <div class="field"><label for="gq-title">Tiêu đề</label><input class="input" id="gq-title" name="title" required maxlength="300" value="${esc(x.title)}"><p class="field-msg" id="generate-quiz-title-msg" data-hint=""></p></div>
+    <div class="field"><label>Môn học <small data-subject-note></small>${subjectHtml}</label><p class="field-msg" id="generate-quiz-subject_id-msg" data-hint=""></p></div>
+    <fieldset class="field"><legend>Tài liệu nguồn</legend>${ready.length?`<div class="doc-pick">${ready.map(d=>`<label data-subject="${d.subject_id??''}"><input type="checkbox" name="document_ids" value="${d.id}" ${x.document_ids.includes(d.id)?'checked':''}><span>${softName(d.original_name)}</span></label>`).join('')}</div>`:''}<p class="field-msg" data-scope role="status"></p><p class="field-msg" id="generate-quiz-document_ids-msg" data-hint=""></p></fieldset>
+    <div class="two-col"><div class="field"><label for="gq-count">Số câu</label><input class="input" id="gq-count" type="number" name="question_count" min="1" max="5" value="${x.question_count}"><p class="field-msg" id="generate-quiz-question_count-msg" data-hint=""></p></div>
+      <label>Độ khó<select class="input" name="difficulty">${optionList(LEVELS,x.difficulty)}</select></label></div>
+    <div class="two-col"><div class="field"><label for="gq-time">Thời lượng (phút)</label><input class="input" id="gq-time" type="number" name="duration_minutes" min="1" value="${x.duration_minutes??''}" placeholder="Để trống là không giới hạn"><p class="field-msg" id="generate-quiz-duration_minutes-msg" data-hint=""></p></div>
+      <label data-v5-only>Quyền xem<select class="input" name="visibility">${optionList(VISIBILITIES,x.visibility)}</select></label></div>
+    <div class="two-col" data-v5-only><label>Nhóm môn<select class="input" name="subject_family">${optionList([['general','Chung'],['history','Lịch sử'],['economics','Kinh tế'],['biology','Sinh học'],['physics','Vật lý'],['geography','Địa lý']],x.subject_family)}</select></label>
+      <div class="field"><label for="gq-section">Số câu tối đa mỗi phần</label><input class="input" id="gq-section" type="number" name="max_per_section" min="1" max="50" value="${x.max_per_section}"><p class="field-msg" id="generate-quiz-max_per_section-msg" data-hint=""></p></div></div>
+    <p class="form-error" data-form-error role="alert" hidden></p>
+    <button class="btn btn-primary btn-block" type="submit">Tạo quiz</button>
+    <p class="doc-next" data-wait role="status" hidden></p></form>`});
+
+  const form=root.querySelector('#generate-quiz-form'), e=form.elements, scope=form.querySelector('[data-scope]');
+  const rows=[...form.querySelectorAll('.doc-pick label')];
+  const sync=()=>{
+    const v5=e.mode.value==='v5', subject=e.subject_id.value;
+    form.querySelectorAll('[data-v5-only]').forEach(el=>{el.hidden=!v5;});
+    e.question_count.max=v5?5:50;
+    form.querySelector('[data-subject-note]').textContent=e.mode.value==='normal'?'(không bắt buộc)':'';
+    // Backend từ chối tài liệu không thuộc môn đã chọn, nên chỉ bày tài liệu của môn đó
+    let shown=0;
+    rows.forEach(row=>{ const ok=!subject||row.dataset.subject===subject; row.hidden=!ok; if(ok) shown++; else row.querySelector('input').checked=false; });
+    if(rows.length) rows[0].parentElement.hidden=!shown;
+    const n=rows.filter(r=>r.querySelector('input').checked).length;
+    scope.textContent=!ready.length?'Bạn chưa có tài liệu nào sẵn sàng. Hãy tải lên và xử lý tài liệu trước.'
+      :!shown?'Môn này chưa có tài liệu nào sẵn sàng.'
+      :n?`Đã chọn ${n} tài liệu.`
+      :v5?'Chọn ít nhất một tài liệu.'
+      :e.mode.value==='normal'?`Chưa chọn tài liệu: AI dùng mọi tài liệu ${subject?'của môn này':'của bạn'}.`:'Không bắt buộc. AI tự tìm phần tài liệu phù hợp trong môn.';
+  };
+  form.addEventListener('input',sync); sync();
+}
+
+/* ── Tạo quiz thủ công: nhập từng câu, hoặc dán JSON. Hai cách cùng cho ra một mảng questions ── */
+const EXAMPLE_QUESTIONS=JSON.stringify([{question_text:'Ví dụ: Khái niệm nào đúng?',difficulty:'MEDIUM',points:1,options:['A','B','C','D'].map((k,i)=>({option_key:k,option_text:`Đáp án ${k}`,is_correct:i===0,position:i+1}))}],null,2);
+let questionUid=0;
+
+function questionEditor(q={}){
+  const id=++questionUid, options=Array.isArray(q.options)?q.options:[];
+  return `<article class="q-edit" data-q="${id}"><div class="q-edit-head"><h3></h3><label>Độ khó<select class="input" data-f="difficulty">${optionList(LEVELS,q.difficulty||'MEDIUM')}</select></label><button type="button" class="icon-btn danger" data-remove-question title="Xóa câu này" aria-label="Xóa câu này">${icon('trash')}</button></div>
+    <label>Nội dung câu hỏi<textarea class="input" rows="2" data-f="text">${esc(q.question_text||'')}</textarea></label>
+    <fieldset class="field"><legend>Đáp án <small>(bấm vào chữ cái để chọn đáp án đúng)</small></legend>${['A','B','C','D'].map((k,i)=>{const o=options[i]||{}; return `<div class="q-option"><label title="Chọn ${k} là đáp án đúng"><input type="radio" name="correct_${id}" value="${i}" ${o.is_correct===true?'checked':''} aria-label="${k} là đáp án đúng"><b>${k}</b></label><input class="input" data-f="option" aria-label="Đáp án ${k}" value="${esc(o.option_text||'')}"></div>`;}).join('')}</fieldset>
+    <label>Giải thích<textarea class="input" rows="2" data-f="explanation" placeholder="Không bắt buộc">${esc(q.explanation||'')}</textarea></label>
+    <p class="field-msg field-error" data-q-error role="alert" hidden></p></article>`;
+}
+
+// Kiểm tra theo đúng điều kiện của backend. Trả về câu lỗi hoặc '' nếu hợp lệ.
+function questionProblem(q){
+  if(!q||typeof q!=='object'||Array.isArray(q)) return 'không đúng dạng một câu hỏi';
+  const text=v=>typeof v==='string'&&v.trim(), options=q.options;
+  if(!text(q.question_text)) return 'chưa có nội dung câu hỏi';
+  if(!Array.isArray(options)||options.length!==4) return 'cần đúng 4 đáp án';
+  const blank=options.filter(o=>!text(o?.option_text)).length;
+  if(blank) return `còn ${blank} đáp án để trống`;
+  if(new Set(options.map(o=>o.option_key)).size!==4||options.some(o=>!/^[ABCD]$/.test(o.option_key))) return 'bốn đáp án phải có option_key là A, B, C và D';
+  if(options.some(o=>!Number.isInteger(o.position)||o.position<1||o.position>4)) return 'position của đáp án phải là số từ 1 đến 4';
+  if(options.filter(o=>o.is_correct===true).length!==1) return 'cần chọn đúng một đáp án đúng';
+  if(q.difficulty!=null&&!['EASY','MEDIUM','HARD'].includes(q.difficulty)) return 'difficulty phải là EASY, MEDIUM hoặc HARD';
+  if(q.points!=null&&!(Number(q.points)>0)) return 'points phải lớn hơn 0';
+  return '';
+}
+function parseQuestions(text){
+  let data;
+  try{ data=JSON.parse(text); }catch{ throw new Error('JSON chưa đúng cú pháp. Kiểm tra dấu phẩy, dấu ngoặc và dấu nháy kép.'); }
+  if(!Array.isArray(data)) throw new Error('JSON phải là một danh sách câu hỏi, nằm trong dấu [ ].');
+  return data;
+}
+
+let readQuestions=()=>null;
+// Trả về mảng questions để gửi đi, hoặc null nếu còn lỗi (lỗi đã hiện trong form)
+export const readManualQuestions=()=>readQuestions();
+
+export async function manualQuizModal(){
+  const subjectHtml=await subjectSelect();
+  let dirty=false;
+  const guard=leaveGuard(()=>dirty);
+  const root=modal({title:'Tạo quiz thủ công',wide:true,cls:'modal-manual',beforeClose:guard.beforeClose,body:`<form id="manual-quiz-form" class="stack-form" novalidate>
+    <div class="field"><label for="mq-title">Tiêu đề</label><input class="input" id="mq-title" name="title" required maxlength="300" value="Quiz thủ công"><p class="field-msg" id="manual-quiz-title-msg" data-hint=""></p></div>
+    <label>Môn học${subjectHtml}</label>
+    <div class="two-col"><label>Độ khó<select class="input" name="difficulty">${optionList([...LEVELS,['MIXED','Trộn']],'MEDIUM')}</select></label><label>Quyền xem<select class="input" name="visibility">${optionList(VISIBILITIES,'PRIVATE')}</select></label></div>
+    <div class="q-mode" role="group" aria-label="Cách nhập câu hỏi"><button type="button" data-q-mode="form" aria-pressed="true">Nhập từng câu</button><button type="button" data-q-mode="json" aria-pressed="false">Nhập JSON (nâng cao)</button></div>
+    <div data-q-form><div class="q-list"></div>${button('Thêm câu hỏi',{variant:'soft',iconName:'plus',attrs:'type="button" data-add-question'})}</div>
+    <div class="field" data-q-json hidden><label for="mq-json">Danh sách câu hỏi dạng JSON</label><textarea class="input code-input" id="mq-json" name="questions" rows="14" spellcheck="false" aria-describedby="manual-quiz-questions-msg"></textarea><p class="field-msg" id="manual-quiz-questions-msg" data-hint="Mỗi câu cần đúng 4 đáp án A, B, C, D và một đáp án có is_correct là true.">Mỗi câu cần đúng 4 đáp án A, B, C, D và một đáp án có is_correct là true.</p></div>
+    <p class="form-error" data-form-error role="alert" hidden></p>
+    ${leaveBar('Đóng bây giờ thì các câu hỏi đã nhập sẽ mất.','Nhập tiếp','Đóng, bỏ câu hỏi')}
+    <button class="btn btn-primary btn-block" type="submit">Tạo quiz</button></form>`});
+  guard.bind(root);
+
+  const form=root.querySelector('#manual-quiz-form'), list=form.querySelector('.q-list'), json=form.elements.questions;
+  const raw=new Map(); // câu gốc khi nạp từ JSON, để giữ các trường form không có ô nhập
+  const cards=()=>[...list.children];
+  const number=()=>cards().forEach((c,i)=>{ c.querySelector('h3').textContent=`Câu ${i+1}`; c.querySelector('[data-remove-question]').hidden=cards().length<2; });
+  const add=(q={difficulty:form.elements.difficulty.value==='MIXED'?'MEDIUM':form.elements.difficulty.value})=>{ list.insertAdjacentHTML('beforeend',questionEditor(q)); raw.set(list.lastElementChild.dataset.q,q); number(); return list.lastElementChild; };
+  const read=card=>{
+    const base=raw.get(card.dataset.q)||{}, f=n=>card.querySelector(`[data-f="${n}"]`).value.trim(), correct=card.querySelector('input[type=radio]:checked')?.value;
+    const q={...base,question_text:f('text'),difficulty:f('difficulty'),points:base.points??1,options:[...card.querySelectorAll('[data-f="option"]')].map((el,i)=>({...base.options?.[i],option_key:'ABCD'[i],option_text:el.value.trim(),is_correct:String(i)===correct,position:i+1}))};
+    if(f('explanation')) q.explanation=f('explanation'); else delete q.explanation;
+    return q;
+  };
+  const isBlank=()=>cards().every(c=>[...c.querySelectorAll('[data-f]')].every(el=>el.dataset.f==='difficulty'||!el.value.trim())&&!c.querySelector(':checked:not(option)'));
+  const jsonError=message=>{ const msg=form.querySelector('#manual-quiz-questions-msg'); msg.classList.toggle('field-error',Boolean(message)); msg.textContent=message||msg.dataset.hint; json.toggleAttribute('aria-invalid',false); if(message){ json.setAttribute('aria-invalid','true'); json.focus(); } };
+  let mode='form';
+  const show=next=>{
+    mode=next;
+    form.querySelector('[data-q-form]').hidden=mode!=='form';
+    form.querySelector('[data-q-json]').hidden=mode!=='json';
+    form.querySelectorAll('[data-q-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.qMode===mode));
+  };
+  // Đổi cách nhập thì mang theo những gì đã có
+  form.querySelectorAll('[data-q-mode]').forEach(b=>b.addEventListener('click',()=>{
+    if(b.dataset.qMode===mode) return;
+    jsonError('');
+    if(mode==='form'){ json.value=isBlank()?EXAMPLE_QUESTIONS:JSON.stringify(cards().map(read),null,2); return show('json'); }
+    if(json.value.trim()&&json.value!==EXAMPLE_QUESTIONS){
+      let data;
+      try{ data=parseQuestions(json.value); }catch(err){ return jsonError(err.message); }
+      const bad=data.findIndex(q=>!q||typeof q!=='object'||(Array.isArray(q.options)&&(q.options.length>4||q.options.some((o,i)=>o?.option_key&&o.option_key!=='ABCD'[i]))));
+      if(bad>=0) return jsonError(`Câu ${bad+1} không đưa vào form được. Mỗi câu cần 4 đáp án xếp theo thứ tự A, B, C, D.`);
+      list.innerHTML=''; raw.clear(); data.forEach(q=>add(q)); if(!data.length) add();
+    }
+    show('form');
+  }));
+  form.querySelector('[data-add-question]').addEventListener('click',()=>{ add().querySelector('[data-f="text"]').focus(); dirty=true; });
+  list.addEventListener('click',e=>{ const b=e.target.closest('[data-remove-question]'); if(!b) return; const card=b.closest('[data-q]'), near=card.nextElementSibling||card.previousElementSibling; card.remove(); number(); near?.querySelector('[data-f="text"]').focus(); });
+  form.addEventListener('input',e=>{
+    dirty=true;
+    const err=e.target.closest('[data-q]')?.querySelector('[data-q-error]'); if(err) err.hidden=true;
+    if(e.target===json) jsonError('');
   });
+
+  readQuestions=()=>{
+    if(mode==='json'){
+      let data;
+      try{ data=parseQuestions(json.value); }catch(err){ jsonError(err.message); return null; }
+      if(!data.length){ jsonError('Cần ít nhất một câu hỏi.'); return null; }
+      const bad=data.findIndex(questionProblem);
+      if(bad>=0){ jsonError(`Câu ${bad+1}: ${questionProblem(data[bad])}.`); return null; }
+      return data;
+    }
+    const questions=cards().map(read);
+    let first=null;
+    cards().forEach((card,i)=>{
+      const problem=questionProblem(questions[i]), msg=card.querySelector('[data-q-error]');
+      msg.hidden=!problem;
+      msg.innerHTML=problem?`${icon('alert')}<span>Câu ${i+1} ${esc(problem)}.</span>`:'';
+      if(problem&&!first) first=card;
+    });
+    if(!first) return questions;
+    first.scrollIntoView({block:'center'});
+    ([...first.querySelectorAll('[data-f="text"],[data-f="option"]')].find(el=>!el.value.trim())||first.querySelector('input[type=radio]')).focus({preventScroll:true});
+    return null;
+  };
+  // Đổi độ khó của quiz thì các câu đang theo mức cũ đổi theo, câu đã chỉnh riêng giữ nguyên
+  const level=form.elements.difficulty;
+  let oldLevel=level.value;
+  level.addEventListener('change',()=>{
+    if(level.value!=='MIXED') list.querySelectorAll('[data-f="difficulty"]').forEach(el=>{ if(el.value===oldLevel) el.value=level.value; });
+    oldLevel=level.value;
+  });
+  add();
 }
 
 export async function generateDeckModal(){

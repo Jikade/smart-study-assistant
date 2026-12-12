@@ -60,7 +60,11 @@ const LABELS = {
   HARD: ['Khó'],
   MIXED: ['Trộn'],
   AI: ['Tạo bằng AI'],
-  AI_V5: ['Tạo bằng AI'],
+  AI_V5: ['Bám sát tài liệu'],
+  V5_DETERMINISTIC: ['Bám sát tài liệu'],
+  WEAK_TOPIC: ['Chủ đề yếu'],
+  ADAPTIVE: ['Thích ứng'],
+  DUE_REVIEW: ['Đến hạn ôn'],
   MANUAL: ['Tự tạo'],
   IMPORTED: ['Nhập từ tệp'],
   FORKED: ['Sao chép'],
@@ -106,19 +110,27 @@ export function toast(message, type='info', timeout=3600) {
 
 let modalOpener = null;
 let modalOnClose = null;
+let modalBeforeClose = null;
 
-export function modal({ title, body, actions = '', wide=false, cls='', onClose=null }) {
+// beforeClose trả về false thì nút Đóng, nền tối và phím Esc không đóng hộp (dùng khi sẽ mất dữ liệu đang nhập)
+export function modal({ title, body, actions = '', wide=false, cls='', onClose=null, beforeClose=null }) {
   const root = document.getElementById('modal-root');
   const app = document.getElementById('app');
   if (!root.firstElementChild) modalOpener = document.activeElement;
   modalOnClose?.();
   modalOnClose = onClose;
+  modalBeforeClose = beforeClose;
   root.innerHTML = `<div class="modal-backdrop" data-modal-close><div class="modal ${wide?'modal-wide':''} ${cls}" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1" onclick="event.stopPropagation()"><div class="modal-head"><h2 id="modal-title">${esc(title)}</h2><button type="button" class="icon-btn" data-modal-close aria-label="Đóng">${icon('close')}</button></div><div class="modal-body">${body}</div>${actions?`<div class="modal-actions">${actions}</div>`:''}</div></div>`;
-  root.querySelectorAll('[data-modal-close]').forEach(el => el.addEventListener('click', closeModal));
+  root.querySelectorAll('[data-modal-close]').forEach(el => el.addEventListener('click', requestCloseModal));
   app.inert = true; // phím Tab không đi ra trang phía sau
   root.querySelector('.modal').focus();
   requestAnimationFrame(() => root.querySelector('.modal-backdrop')?.classList.add('show'));
   return root;
+}
+
+// Người dùng bấm đóng: hỏi beforeClose trước. closeModal() thì đóng ngay.
+export function requestCloseModal() {
+  if (modalBeforeClose?.() !== false) closeModal();
 }
 
 export function closeModal() {
@@ -128,6 +140,7 @@ export function closeModal() {
   document.getElementById('app').inert = false;
   if (modalOpener?.isConnected) modalOpener.focus({ preventScroll: true });
   modalOpener = null;
+  modalBeforeClose = null;
   const done = modalOnClose;
   modalOnClose = null;
   done?.();

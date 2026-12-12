@@ -58,7 +58,7 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 - Lỗi kỹ thuật của backend được đổi sang tiếng Việt bằng `docErrorText()` trong `views.js`. Câu lỗi lạ hiện thành câu chung. Lý do: người học không hiểu lỗi Tesseract hay Ollama; lỗi gốc vẫn xem được trong phản hồi API.
 - Không tải được đoạn trích thì báo lỗi, không ghi là tài liệu chưa có đoạn trích. Lý do: hai trường hợp này khác nhau.
 
-## AI Chat (chưa commit)
+## AI Chat (commit `dd97b10`)
 
 - Sửa lỗi gửi câu hỏi hai lần: đang mở một cuộc trò chuyện mà mở hộp "Cuộc trò chuyện mới" rồi đóng lại thì câu hỏi sau đó bị gửi hai lần. Lý do: `bindModalEvents` gắn thêm sự kiện vào form chat; giờ chỉ `showConversation()` trong `app.js` gắn.
 - Sửa lỗi lẫn cuộc trò chuyện: bấm nhanh sang cuộc khác thì tin nhắn của cuộc mở trước không còn ghi đè. Lý do: trước đây phản hồi nào về sau thì hiện.
@@ -72,11 +72,34 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 - Hộp tạo cuộc trò chuyện chọn tài liệu bằng ô đánh dấu thay cho `<select multiple>`, vẫn là `name="document_ids"` và dữ liệu gửi đi như cũ. Lý do: không phải giữ Ctrl, dùng được trên điện thoại.
 - Không tải được danh sách tài liệu thì hộp tạo vẫn mở, vẫn tạo được theo môn. Lý do: trước đây bấm nút mà không có gì xảy ra.
 
+## Quiz (chưa commit)
+
+- Sửa lỗi gửi yêu cầu xuất bản hai lần: mở một hộp thoại rồi bấm Xuất bản ở danh sách từng gửi hai yêu cầu. Lý do: `bindModalEvents` gắn sự kiện cả vào nút ngoài hộp thoại; giờ chỉ gắn trong `#modal-root`.
+- Sửa lỗi kẹt bài: nộp được nhưng không lấy được kết quả thì bấm Nộp bài lần nữa sẽ lấy lại kết quả. Lý do: backend trả 409 vì bài đã nộp, trước đây người dùng không xem được điểm.
+- Làm bài hiện mỗi lúc một câu, cả đề vẫn nằm trong `#attempt-form`, dữ liệu nộp như cũ. Enter trên một đáp án chuyển sang câu tiếp, không nộp bài. Lý do: tránh lỡ tay nộp.
+- Còn câu trống thì hỏi lại trước khi nộp. Lý do: bài đã nộp không sửa được.
+- Đồng hồ đếm ngược khi quiz có thời lượng. Hết giờ thì nhắc nộp, **không tự nộp**. Lý do: backend không giới hạn giờ làm bài, tự nộp sẽ là luật mới.
+- Đang làm bài hoặc đang nhập quiz thủ công mà đóng hộp thì được hỏi lại (`beforeClose` và `requestCloseModal()` trong `ui.js`). Lý do: trước đây bấm nhầm ra nền tối là mất hết.
+- Form tạo bằng AI chỉ hiện tài liệu thuộc môn đã chọn. Lý do: backend từ chối (403) tài liệu của môn khác.
+- Tài liệu chọn bằng ô đánh dấu thay cho `<select multiple>`, vẫn là `name="document_ids"`. Kiểu tạo là nhóm nút chọn, vẫn là `name="mode"` với 5 giá trị cũ.
+- Số câu tối đa là 5 với kiểu Bám sát tài liệu (V5), 50 với bốn kiểu còn lại. Lý do: đúng theo schema; trước đây ô nhập chặn ở 5 cho mọi kiểu.
+- Các ô chỉ V5 dùng (nhóm môn, số câu mỗi phần, quyền xem) ẩn đi ở kiểu khác. Lý do: bốn kiểu kia không gửi các giá trị này.
+- Bỏ trống tiêu đề thì báo lỗi ngay dưới ô; thiếu môn hoặc tài liệu cũng vậy, không gửi yêu cầu. Lý do: trước đây phải chờ hộp lỗi.
+- Đóng form trong lúc AI đang soạn thì việc tạo vẫn chạy, xong có thông báo nhanh. Lý do: có thể mất vài phút.
+- Hộp lỗi tạo quiz đổi lỗi backend thành lý do và cách khắc phục bằng `quizError()` trong `app.js`; nút "Sửa và thử lại" mở lại form với giá trị đã nhập. Lỗi gốc vẫn ghi ở console của trình duyệt.
+- Quiz thủ công nhập từng câu bằng form, "Nhập JSON" là tùy chọn nâng cao. Hai cách gửi cùng một dạng dữ liệu như cũ và chuyển qua lại không mất nội dung. JSON được kiểm tra trước khi gửi theo đúng điều kiện của backend.
+- Ô môn học của quiz thủ công là danh sách chọn thay cho ô nhập ID, vẫn là `name="subject_id"`. Lý do: người dùng không biết ID.
+- Gọi thêm `api.listSubjects` khi mở trang để ghi tên môn lên phiếu. Gọi lỗi thì danh sách quiz vẫn hiện, nhưng phiếu ghi "—" kèm tooltip.
+
 ## Các test script trong `frontend/scripts`
 
 Hiện 2 script đạt, 8 script hỏng. Chạy lại trên mã của `main` thì chính 8 script này **đã hỏng sẵn**, vì chúng tìm nguyên văn chuỗi cũ trong file. Chưa sửa hay xóa script nào.
 
-- Việc làm lại giao diện chỉ làm hỏng thêm **một mục kiểm tra**: `endpoint UI 62` trong `test_export_download_frontend_v0_1.py`. Lý do: bỏ khối "API runtime" trong sidebar, nơi có số 62.
+- Việc làm lại giao diện không làm hỏng thêm script nào, nhưng làm hỏng thêm **10 mục kiểm tra** trong các script đã hỏng sẵn:
+  - `test_export_download_frontend_v0_1.py`: `endpoint UI 62`. Lý do: bỏ khối "API runtime" trong sidebar, nơi có số 62.
+  - `test_frontend_quiz_v5_integration_v1.py`: `V5 requires selected document`, `V5 is default UI mode`, `Question cap is 5 in V5 UI`. Lý do: script tìm nguyên văn câu chữ và thẻ HTML cũ; V5 vẫn là mặc định, vẫn bắt buộc có tài liệu và tối đa 5 câu.
+  - `test_quiz_detailed_result_frontend_v0_1.py`: `answer grid`. Lý do: khung đáp án đổi tên class.
+  - `test_quiz_result_ui_polish_frontend_v0_1.py`: `celebration icon`, `correct badge text`, `wrong badge text`, `animated correct icon`, `animated wrong icon`. Lý do: bỏ emoji và hiệu ứng nhún, nhãn đổi thành "Đúng" và "Sai".
 - Hỏng sẵn trên `main`:
   - `test_community_counts_frontend_v0_3.py`
   - `test_export_download_frontend_v0_1.py` (mục `download event`)
