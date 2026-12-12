@@ -1,7 +1,7 @@
 // SSA-FE-LR-V1
 import { api, ENDPOINT_CATALOG } from './api.js';
 import { state, saveAuth, saveUi, logoutLocal, isAuthed } from './state.js';
-import { esc, fmtDate, fmtBytes, toast, modal, closeModal, button, badge, brand, emptyState, skeletonCards, setBusy, icon, revealElements, initTilt } from './ui.js';
+import { esc, fmtDate, fmtBytes, toast, modal, closeModal, button, badge, label, brand, emptyState, skeletonCards, setBusy, icon, revealElements, initTilt } from './ui.js';
 
 const nav = [
   ['/', 'home', 'Tổng quan'], ['subjects','book','Môn học'], ['documents','file','Tài liệu'], ['chat','chat','AI Chat'],
@@ -13,6 +13,11 @@ function routeTo(path){ location.hash = `#${path.startsWith('/')?path:`/${path}`
 function pageHeader(kicker,title,desc,actions=''){ return `<section class="page-heading reveal"><div><span class="eyebrow">${esc(kicker)}</span><h1>${title}</h1><p>${esc(desc)}</p></div>${actions?`<div class="heading-actions">${actions}</div>`:''}</section>`; }
 function surface(inner, cls=''){ return `<div class="surface ${cls}">${inner}</div>`; }
 function statusTone(status=''){ const s=String(status).toUpperCase(); if(['READY','ACTIVE','PUBLISHED','COMPLETED','STRONG','SUCCEEDED'].includes(s))return'success'; if(['FAILED','WEAK','REMOVED'].includes(s))return'danger'; if(['PROCESSING','RUNNING','DEVELOPING','IN_PROGRESS'].includes(s))return'warning'; return'neutral'; }
+// Môn chưa chọn màu thì dùng màu đất nung. #b8ff5a là mặc định cũ mà form từng tự điền, nên cũng coi như chưa chọn.
+const DEFAULT_SUBJECT_COLOR='#C8643B';
+function subjectColor(s){ const c=String(s?.color_hex||''); return /^#[0-9a-f]{6}$/i.test(c)&&c.toLowerCase()!=='#b8ff5a'?c:DEFAULT_SUBJECT_COLOR; }
+// Màu chữ trên nền màu môn học: nền sáng thì chữ nâu, nền đậm thì chữ kem
+function inkOn(hex){ const [r,g,b]=[1,3,5].map(i=>{const x=parseInt(hex.slice(i,i+2),16)/255; return x<=.04045?x/12.92:((x+.055)/1.055)**2.4;}); return .2126*r+.7152*g+.0722*b>.36?'#3A2A1E':'#FFF3DC'; }
 function selectedSubject(){ return Number(state.ui.selectedSubjectId) || null; }
 async function getSubjects(){ const r=await api.listSubjects({limit:100,offset:0}); return r.items||[]; }
 async function subjectSelect(name='subject_id', value=selectedSubject(), allowNone=true){ const subjects=await getSubjects(); return `<select name="${name}" class="input"><option value="">${allowNone?'Không gắn môn học':'Chọn môn học'}</option>${subjects.map(s=>`<option value="${s.id}" ${Number(value)===s.id?'selected':''}>${esc(s.name)}</option>`).join('')}</select>`; }
@@ -27,7 +32,8 @@ function avatarMarkup(user, cls='avatar') {
   return `<div class="${cls} has-image"><img src="${url}" alt="${esc(name)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove();this.parentElement.classList.remove('has-image')"><span>${initial}</span></div>`;
 }
 
-export function shell(content, route='/', {publicPage=false}={}){
+// topAction: nút riêng của trang đặt trên thanh đầu trang; cls: class thêm cho .content
+export function shell(content, route='/', {publicPage=false, topAction='', cls=''}={}){
   if(publicPage) return content;
   const user=state.auth?.user;
   const collapseLabel=state.ui.sidebarCollapsed?'Mở rộng thanh bên':'Thu gọn thanh bên';
@@ -38,7 +44,7 @@ export function shell(content, route='/', {publicPage=false}={}){
       <div class="sidebar-user">${avatarMarkup(user,'avatar')}<div class="user-copy"><strong>${esc(user?.full_name||'Sinh viên')}</strong><small>${esc(user?.email||'')}</small></div><button class="icon-btn" data-logout title="Đăng xuất" aria-label="Đăng xuất">${icon('out')}</button></div>
     </aside>
     <div class="mobile-scrim ${state.ui.sidebarOpen?'show':''}" data-sidebar-close></div>
-    <main class="main"><header class="topbar"><button class="icon-btn menu-btn" data-sidebar-toggle title="Mở menu" aria-label="Mở menu" aria-controls="sidebar" aria-expanded="${Boolean(state.ui.sidebarOpen)}">${icon('menu')}</button><div class="topbar-status"><span class="pulse-dot"></span><span data-health-text>Đang kết nối…</span></div><div class="topbar-actions"><button class="icon-btn" data-go-notifications title="Thông báo" aria-label="Thông báo">${icon('bell')}<span class="notif-dot" data-notif-dot></span></button>${avatarMarkup(user,'mini-avatar')}</div></header><div class="content">${content}</div></main>
+    <main class="main"><header class="topbar"><button class="icon-btn menu-btn" data-sidebar-toggle title="Mở menu" aria-label="Mở menu" aria-controls="sidebar" aria-expanded="${Boolean(state.ui.sidebarOpen)}">${icon('menu')}</button><div class="topbar-status"><span class="pulse-dot"></span><span data-health-text>Đang kết nối…</span></div><div class="topbar-actions">${topAction}<button class="icon-btn" data-go-notifications title="Thông báo" aria-label="Thông báo">${icon('bell')}<span class="notif-dot" data-notif-dot></span></button>${avatarMarkup(user,'mini-avatar')}</div></header><div class="content ${cls}">${content}</div></main>
   </div>`;
 }
 
@@ -130,19 +136,142 @@ export function authModal(mode='login',{email=''}={}){
  if(matchMedia('(pointer: fine)').matches) [...root.querySelectorAll('.input')].find(i=>!i.value)?.focus();
 }
 
-export async function dashboard(){
- const [subjects,docs,quizzes,decks,plans,gam,notifs] = await Promise.all([
-  api.listSubjects({limit:6,offset:0}).catch(()=>({items:[],total:0})), api.listDocuments({limit:5,offset:0}).catch(()=>({items:[],total:0})), api.listQuizzes({limit:5}).catch(()=>[]), api.listDecks(5).catch(()=>[]), api.listStudyPlans().catch(()=>[]), api.gamification().catch(()=>null), api.notifications(true).catch(()=>[])
- ]);
- const content = `${pageHeader('Tổng quan','Hôm nay học gì?','Một màn hình để nhìn thấy nhịp học, tài liệu và nhiệm vụ quan trọng nhất.',button('Upload tài liệu',{iconName:'plus',attrs:'data-quick-upload'}))}
- <section class="stats-grid reveal"><div class="stat-card accent-black"><span>XP tổng</span><strong>${gam?.xp_total??0}</strong><small>Level ${gam?.level_no??1}</small></div><div class="stat-card accent-lime"><span>Chuỗi học</span><strong>${gam?.current_streak??0}</strong><small>ngày liên tiếp</small></div><div class="stat-card accent-peach"><span>Tài liệu</span><strong>${docs.total??0}</strong><small>${docs.items?.filter(d=>d.status==='READY').length||0} file READY gần đây</small></div><div class="stat-card accent-lavender"><span>Thông báo</span><strong>${notifs.length}</strong><small>chưa đọc</small></div></section>
- <section class="dashboard-grid"><div>${surface(`<div class="surface-head"><div><span class="eyebrow">Môn học</span><h3>Không gian đang hoạt động</h3></div><a href="#/subjects">Xem tất cả</a></div>${subjects.items?.length?`<div class="subject-list">${subjects.items.map(s=>`<button class="subject-row" data-open-subject="${s.id}"><span class="subject-dot" style="--dot:${esc(s.color_hex||'#b8ff5a')}"></span><div><strong>${esc(s.name)}</strong><small>${esc(s.description||'Chưa có mô tả')}</small></div>${icon('arrow')}</button>`).join('')}</div>`:emptyState('Chưa có môn học','Tạo môn học đầu tiên để gom tài liệu, quiz và analytics.')}`,'reveal')}</div>
- <div>${surface(`<div class="surface-head"><div><span class="eyebrow">Tiến độ</span><h3>Nhịp học</h3></div></div><div class="level-orbit"><div class="level-ring" style="--p:${Math.min(100,(gam?.xp_total||0)%100)}"><span>${gam?.level_no??1}</span></div><div><strong>Level ${gam?.level_no??1}</strong><p>Longest streak: ${gam?.longest_streak??0} ngày</p></div></div>${gam?.recent_xp?.slice(0,4).map(x=>`<div class="xp-row"><span>+${x.amount} XP</span><small>${esc(x.description||x.source_type)}</small></div>`).join('')||'<p class="muted">Chưa có giao dịch XP.</p>'}`,'reveal')}</div></section>
- <section>${surface(`<div class="surface-head"><div><span class="eyebrow">Gần đây</span><h3>Tiếp tục học</h3></div></div><div class="continue-grid">${docs.items?.slice(0,2).map(d=>`<article class="continue-card"><span class="file-chip">${esc((d.file_extension||'FILE').replace('.','').toUpperCase())}</span><h4>${esc(d.original_name)}</h4>${badge(d.status,statusTone(d.status))}<button class="text-button" data-doc-id="${d.id}">Mở tài liệu ${icon('arrow')}</button></article>`).join('')||''}${quizzes.slice(0,1).map(q=>`<article class="continue-card dark"><span class="file-chip">QUIZ</span><h4>${esc(q.title)}</h4><p>${q.question_count} câu · ${esc(q.difficulty)}</p><button class="text-button light" data-quiz-id="${q.id}">Luyện ngay ${icon('arrow')}</button></article>`).join('')||''}${decks.slice(0,1).map(d=>`<article class="continue-card purple"><span class="file-chip">DECK</span><h4>${esc(d.title)}</h4><p>${esc(d.generation_mode)} · ${esc(d.status)}</p><button class="text-button" data-deck-id="${d.id}">Ôn flashcards ${icon('arrow')}</button></article>`).join('')||''}</div>`,'reveal')}</section>`;
- return content;
+/* ── Tổng quan ──
+   Giấy note và sách là nút thật; dashboard-scene.js vẽ bản 3D của chúng lên canvas chung trong .stage. */
+const pad2=n=>String(n).padStart(2,'0');
+const isoDay=(d=new Date())=>`${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`;
+const span=m=>[m>=60&&`${Math.floor(m/60)} giờ`,m%60&&`${m%60} phút`].filter(Boolean).join(' ')||'0 phút';
+const cut=(v,max)=>{ if(v.length<=max) return v; const part=v.slice(0,max-1), sp=part.lastIndexOf(' '); return `${(sp>max*.6?part.slice(0,sp):part).trimEnd()}…`; };
+
+/* Dòng đầu tờ note. STUDY: tên tài liệu trong mô tả "Tài liệu: <tên file>" (study_plan_service.py).
+   REVIEW hoặc mô tả khác dạng: tên môn của kế hoạch, không có thì "Ôn tập tổng hợp". Không bao giờ trống. */
+function taskSource(task,subjectName){
+  const file=task.task_type==='STUDY'&&/^\s*Tài liệu:\s*(\S.*?)\s*$/.exec((task.description||'').normalize('NFC'))?.[1];
+  if(file){
+    let name=file.replace(/\.(pdf|docx|txt|md)$/i,'').replace(/_+/g,' ');
+    if(!/\s/.test(name.trim())) name=name.replace(/-+/g,' ');
+    name=name.replace(/\s+/g,' ').trim();
+    if(/[\p{L}\p{N}]/u.test(name)) return {source:cut(name,38),tip:file};
+  }
+  return {source:cut(subjectName?.trim()||'Ôn tập tổng hợp',38),tip:''};
+}
+// Mục không có tên được backend đặt là "Section <số>". Chỉ đổi khi cả tiêu đề khớp đúng mẫu.
+const taskTitle=v=>String(v??'').replace(/^(Học: )?Section (\d+)$/,'$1Phần $2');
+
+// Chỉ gọi getStudyPlan một lần, cho kế hoạch ACTIVE mới nhất (backend đã xếp mới nhất trước).
+// Không có kế hoạch hoặc gọi lỗi thì trả về mảng rỗng, trang vẫn hiện bình thường.
+async function loadTodayTasks(plans,subjects){
+  const active=plans.find(p=>p.status==='ACTIVE');
+  if(!active) return [];
+  try{
+    const plan=await api.getStudyPlan(active.id), subjectName=subjects.find(s=>s.id===plan.subject_id)?.name, today=isoDay();
+    return plan.tasks.filter(t=>t.task_date===today&&t.status!=='SKIPPED')
+      .sort((a,b)=>(a.task_type==='REVIEW')-(b.task_type==='REVIEW'))      // REVIEW có sort_order 0 nên backend có thể trả về đầu tiên
+      .sort((a,b)=>(a.status==='COMPLETED')-(b.status==='COMPLETED'))      // việc chưa xong đứng trước
+      .map(t=>({planId:plan.id,title:taskTitle(t.title),min:Number(t.estimated_minutes)||0,done:t.status==='COMPLETED',doing:t.status==='IN_PROGRESS',...taskSource(t,subjectName)}))
+      .map(t=>({...t,foot:t.done?'Đã xong':span(t.min)}));
+  }catch(err){ console.warn('Không tải được kế hoạch học.',err); return []; }
 }
 
-export async function subjectsView(){ const r=await api.listSubjects({limit:100,offset:0}); return `${pageHeader('Môn học','Tổ chức kiến thức theo ngữ cảnh.','Mỗi môn học là một không gian độc lập cho tài liệu, quiz, chat và analytics.',button('Tạo môn học',{iconName:'plus',attrs:'data-create-subject'}))}${r.items.length?`<div class="card-grid">${r.items.map(s=>`<article class="surface subject-card reveal" data-tilt><div class="subject-cover" style="--subject:${esc(s.color_hex||'#b8ff5a')}"><span>${esc(s.name.slice(0,2).toUpperCase())}</span></div><div class="subject-card-body"><div class="row-between"><h3>${esc(s.name)}</h3>${badge(s.is_archived?'Archived':'Active',s.is_archived?'neutral':'success')}</div><p>${esc(s.description||'Chưa có mô tả.')}</p><div class="card-actions"><button class="btn btn-soft" data-open-subject="${s.id}">Mở</button><button class="icon-btn" data-edit-subject='${esc(JSON.stringify(s))}' title="Chỉnh sửa" aria-label="Chỉnh sửa">${icon('edit')}</button><button class="icon-btn danger" data-delete-subject="${s.id}" title="Xóa" aria-label="Xóa">${icon('trash')}</button></div></div></article>`).join('')}</div>`:emptyState('Chưa có môn học','Tạo môn học đầu tiên để bắt đầu.',button('Tạo môn học',{attrs:'data-create-subject'}))}`; }
+const NOTE_PAPERS=['--note-honey','--note-cream','--note-sage','--note-peach'];
+const BOOK_HEIGHTS=[232,214,240,206,224];
+const tipAttr=t=>t.tip?`title="${esc(t.tip)}"`:'';
+
+// Tranh tĩnh cùng bố cục với cảnh 3D: hiện trong lúc tải, khi không có WebGL hoặc mở bằng ?no3d
+const stripArt=gami=>`<svg class="strip-art" viewBox="0 0 1200 280" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">
+  <path d="M-900 96h2100v160H-900z" fill="#DDB98A"/><path d="M-900 148h2100v2H-900zM-900 202h2100v2H-900z" fill="#B98A55" opacity=".5"/><path d="M-900 256h2100v24H-900z" fill="#B98A55"/>
+  <ellipse cx="820" cy="186" rx="190" ry="54" fill="#FFE3A0" opacity=".6"/>
+  <ellipse cx="872" cy="128" rx="40" ry="13" fill="#A54A25"/><path d="M872 124 912 52 812 24" fill="none" stroke="#9A6B34" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="m800 12 28 8 6 46-62-18z" fill="#B4532B"/><ellipse cx="801" cy="57" rx="17" ry="8" fill="#FFE9AE" transform="rotate(16 801 57)"/>
+  <path d="m946 92h104l8 100H938z" fill="#FBF4E6"/><path d="m946 92h104l2 24H944z" fill="#A54A25"/><g font-family="Bricolage Grotesque,sans-serif" font-weight="700" text-anchor="middle"><text x="998" y="160" font-size="42" fill="#2B2420">${gami.streak}</text><text x="998" y="180" font-size="13" fill="#65584D">ngày liên tiếp</text></g>
+  <path d="M1120 150c-4-40 4-70-2-112" fill="none" stroke="#59785C" stroke-width="5"/><g fill="#5F8463"><path d="M1120 128c-34 2-44-14-46-26 22-2 40 6 46 26zM1120 112c30 0 42-14 44-26-22-2-38 6-44 26zM1120 88c-28 0-38-12-40-24 20-2 34 6 40 24zM1120 70c24 0 34-10 36-22-18-2-30 6-36 22zM1118 46c-14-8-14-24-6-34 12 8 14 22 6 34z"/></g><path d="M1082 146h76l-9 60h-58z" fill="#BC5830"/><text x="1120" y="184" font-family="Bricolage Grotesque,sans-serif" font-weight="700" font-size="15" text-anchor="middle" fill="#FFF3DC">Cấp ${gami.level}</text>
+</svg>`;
+
+// Tập giấy "Hôm nay học gì". Nút chính: chưa có tài liệu thì là Tải tài liệu lên, có rồi thì là Mở kế hoạch học.
+function todayCard(tasks,docsTotal){
+  const left=tasks.filter(t=>!t.done), next=left[0], others=tasks.filter(t=>t!==next), more=others.length-4;
+  const [title,desc]=next?[esc(next.title),`<span ${tipAttr(next)}>${esc(next.source)}</span>, ${next.foot}${next.doing?', đang làm dở':''}`]
+    :tasks.length?['Xong hết việc hôm nay','Bạn có thể xem trước nhiệm vụ của ngày mai trong kế hoạch.']
+    :['Chưa có nhiệm vụ hôm nay',docsTotal?'Mở kế hoạch học để chia tài liệu thành việc từng ngày.':'Tải tài liệu đầu tiên lên để tạo quiz, bộ thẻ và kế hoạch học từ đó.'];
+  const planBtn=cls=>tasks.length?`<button class="btn btn-lg ${cls}" data-plan-id="${tasks[0].planId}">Mở kế hoạch học</button>`:`<a class="btn btn-lg ${cls}" href="#/study-plans">Mở kế hoạch học</a>`;
+  const row=(t)=>`<li><button class="${t.done?'done':''}" data-plan-id="${t.planId}" ${tipAttr(t)}>${icon(t.done?'check':'circle')}<b>${esc(t.title)}</b><small>${t.foot}</small></button></li>`;
+  return `<section class="today ${tasks.length<4?'calm':''}" aria-labelledby="today-h">
+    <div class="today-head"><h2 id="today-h">Hôm nay học gì</h2>${tasks.length?`<span>Xong ${tasks.length-left.length} trên ${tasks.length}</span>`:''}</div>
+    <h3>${title}</h3><p>${desc}</p>
+    <div class="today-cta">${docsTotal?planBtn('btn-primary'):`${button('Tải tài liệu lên',{iconName:'plus',cls:'btn-lg',attrs:'data-quick-upload'})}${planBtn('btn-ghost')}`}</div>
+    ${others.length?`<ul class="agenda">${others.slice(0,4).map(row).join('')}${more>0?`<li><button data-plan-id="${tasks[0].planId}">${icon('plan')}<b>Xem thêm ${more} nhiệm vụ</b></button></li>`:''}</ul>`:''}
+  </section>`;
+}
+
+// Mặt bàn "Tiếp tục học": tối đa hai tài liệu, một quiz, một bộ thẻ gần nhất
+function continueItems(docs,quizzes,decks){
+  const sheet=(d,i)=>{
+    const ready=d.status==='READY', widths=ready?[100,94,97,62,100,90,97,100,88,46]:[100,86,95,58];
+    return `<article class="obj sheet sheet-${i+1} ${ready?'':'is-raw'}"><span class="kind">Tệp ${esc((d.file_extension||'tài liệu').replace('.','').toUpperCase())}</span><h3 title="${esc(d.original_name)}">${esc(d.original_name).replace(/([_-])(?=.)/g,'$1<wbr>')}</h3>${badge(d.status,statusTone(d.status))}
+      <div class="lines" aria-hidden="true">${widths.map((w,k)=>`<i ${ready&&(k===2||k===3)?'class="hl"':''} style="--w:${w}%"></i>`).join('')}</div><button class="btn btn-ghost" data-doc-id="${d.id}">Mở tài liệu</button></article>`;
+  };
+  const bubbles=[1,3,0,2,2,-1,-1,-1].map(a=>`<span>${[0,1,2,3].map(i=>`<i ${i===a?'class="on"':''}></i>`).join('')}</span>`).join('');
+  return [
+    ...docs.map(sheet),
+    ...quizzes.map(q=>`<article class="obj obj-quiz"><span class="kind">Quiz</span><h3>${esc(q.title)}</h3><p>${q.question_count} câu, độ khó ${esc(label(q.difficulty).toLowerCase())}</p><div class="bubbles" aria-hidden="true">${bubbles}</div><button class="btn btn-ghost" data-quiz-id="${q.id}">Làm quiz</button></article>`),
+    ...decks.map(d=>`<article class="obj obj-deck"><i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i><span class="kind">Bộ thẻ</span><h3>${esc(d.title)}</h3><p>${esc(label(d.generation_mode))}, ${d.status==='ACTIVE'?'sẵn sàng ôn':esc(label(d.status).toLowerCase())}</p><button class="btn btn-ghost" data-deck-id="${d.id}">Ôn bộ thẻ</button></article>`),
+  ].join('');
+}
+
+export async function dashboard(){
+  const [subjectPage,docPage,quizList,deckList,plans,gam,notifs]=await Promise.all([
+    api.listSubjects({limit:100,offset:0}).catch(()=>({items:[],total:0})), api.listDocuments({limit:5,offset:0}).catch(()=>({items:[],total:0})), api.listQuizzes({limit:5}).catch(()=>[]), api.listDecks(5).catch(()=>[]), api.listStudyPlans().catch(()=>[]), api.gamification().catch(()=>null), api.notifications(true).catch(()=>[])
+  ]);
+  const allSubjects=subjectPage.items||[], subjectTotal=subjectPage.total??allSubjects.length, docsTotal=docPage.total??0, unread=notifs.length;
+  const tasks=await loadTodayTasks(plans,allSubjects);
+  const subjects=allSubjects.slice(0,6).map(s=>{const color=subjectColor(s); return {id:s.id,name:s.name,description:s.description,color,ink:inkOn(color)};});
+  const docs=(docPage.items||[]).slice(0,2), quizzes=quizList.slice(0,1), decks=deckList.slice(0,1), hasItems=docs.length+quizzes.length+decks.length>0;
+  const xp=Number(gam?.xp_total)||0, toNext=xp%100;      // backend: mỗi 100 XP một cấp
+  const gami={streak:gam?.current_streak??0,longest:gam?.longest_streak??0,level:gam?.level_no??1,progress:toNext/100};
+
+  // Trên bàn tối đa 4 tờ note; không có nhiệm vụ thì còn một tờ báo trạng thái
+  const papers=(tasks.length?tasks.slice(0,4):[{title:'Chưa có nhiệm vụ hôm nay',source:'Kế hoạch học',foot:'Mở kế hoạch',tip:''}]).map((t,i)=>({...t,paper:tasks.length?NOTE_PAPERS[i]:'--note-cream'}));
+  const left=tasks.filter(t=>!t.done);
+  const summary=left.length?`Còn ${left.length} nhiệm vụ, khoảng ${span(left.reduce((s,t)=>s+t.min,0))}.`:tasks.length?'Đã xong hết nhiệm vụ hôm nay.':'Chưa có nhiệm vụ hôm nay.';
+  const noteHtml=(t,i)=>{
+    const attrs=`class="note ${t.done?'done':''}" data-i="${i}" style="--c:var(${t.paper})" ${tipAttr(t)}`, body=`<span><i>${esc(t.source)}</i><b>${esc(t.title)}</b>${t.foot}</span>`;
+    return `<li>${t.planId?`<button ${attrs} data-plan-id="${t.planId}">${body}</button>`:`<a ${attrs} href="#/study-plans">${body}</a>`}</li>`;
+  };
+  const xpRows=(gam?.recent_xp||[]).slice(0,4).map(x=>`<li><b>${x.amount<0?'':'+'}${x.amount} XP</b><span>${esc(x.description||'Hoạt động học tập')}</span></li>`).join('');
+
+  const html=`<i class="dash-light" aria-hidden="true"></i>
+  <div class="stage">
+    <section class="strip" aria-label="Bàn học hôm nay">
+      ${stripArt(gami)}
+      <div class="dash-wrap strip-head"><h1>Tổng quan</h1><p>${summary}${unread?` <a href="#/notifications">${unread} thông báo chưa đọc</a>`:''}</p></div>
+      <ul class="notes" aria-label="Giấy note nhiệm vụ hôm nay">${papers.map(noteHtml).join('')}</ul>
+      <p class="sr-only">Chuỗi học ${gami.streak} ngày liên tiếp. Cấp ${gami.level}, ${xp} XP.</p>
+    </section>
+    <div class="dash-wrap dash-row">
+      ${todayCard(tasks,docsTotal)}
+      <section class="shelf" aria-labelledby="shelf-h">
+        <div class="shelf-head"><h2 id="shelf-h">Môn học</h2>${subjects.length?'<a class="dash-link" href="#/subjects">Xem tất cả</a>':''}</div>
+        <div class="books">${subjects.map((s,i)=>`<button class="book" data-i="${i}" data-open-subject="${s.id}" style="--c:${s.color};--ink-on:${s.ink};--h:${BOOK_HEIGHTS[i%5]}px" aria-label="${esc(s.name)}. ${esc(s.description||'Chưa có mô tả')}"><span>${esc(s.name)}</span></button>`).join('')}</div>
+        <div class="shelf-note">${subjects.length?`<span>${subjectTotal>subjects.length?`${subjects.length} trên ${subjectTotal} môn.`:`${subjectTotal} môn đang học.`} Bấm vào gáy sách để mở.</span>`:`<b>Giá sách còn trống</b>${button('Tạo môn học',{variant:'ghost',iconName:'plus',attrs:'data-create-subject'})}`}</div>
+      </section>
+    </div>
+  </div>
+  <div class="bench">
+    <i class="dash-light" aria-hidden="true"></i>
+    <div class="dash-wrap bench-grid ${hasItems?`docs-${docs.length}`:'is-empty'}">
+      <div class="bench-head"><h2>Tiếp tục học</h2>${docsTotal?`<a class="dash-link" href="#/documents">${docsTotal>1?`Xem cả ${docsTotal} tài liệu`:'Xem tài liệu'}</a>`:''}</div>
+      ${hasItems?continueItems(docs,quizzes,decks):'<div class="obj blank"><h3>Bàn còn trống</h3><p>Tài liệu, quiz và bộ thẻ bạn đang học dở sẽ nằm ở đây.</p></div>'}
+      <section class="ledger" aria-labelledby="xp-h"><h2 id="xp-h">Nhịp học</h2><strong>${xp.toLocaleString('vi-VN')} XP</strong><p>Cấp ${gami.level}, còn ${100-toNext} XP nữa lên cấp ${gami.level+1}</p>
+        <div class="xp-ruler" style="--p:${toNext}%" role="img" aria-label="${toNext} trên 100 XP tới cấp tiếp theo"></div>
+        <p>${gami.longest?`Chuỗi ${gami.streak} ngày, dài nhất ${gami.longest} ngày`:'Học hôm nay để bắt đầu chuỗi ngày đầu tiên'}</p>
+        <ul class="entries">${xpRows||'<li>Chưa có điểm XP nào</li>'}</ul></section>
+    </div>
+  </div>`;
+  // Chưa có tài liệu thì nút tải lên đã nằm trong khối chính, không lặp lại trên thanh đầu trang
+  const topAction=docsTotal?'<button class="btn btn-soft top-upload" data-quick-upload aria-label="Tải tài liệu lên">'+icon('plus')+'<span>Tải tài liệu lên</span></button>':'';
+  return {html,topAction,scene:{papers,subjects,gami}};
+}
+
+export async function subjectsView(){ const r=await api.listSubjects({limit:100,offset:0}); return `${pageHeader('Môn học','Tổ chức kiến thức theo ngữ cảnh.','Mỗi môn học là một không gian độc lập cho tài liệu, quiz, chat và analytics.',button('Tạo môn học',{iconName:'plus',attrs:'data-create-subject'}))}${r.items.length?`<div class="card-grid">${r.items.map(s=>`<article class="surface subject-card reveal" data-tilt><div class="subject-cover" style="--subject:${subjectColor(s)}"><span>${esc(s.name.slice(0,2).toUpperCase())}</span></div><div class="subject-card-body"><div class="row-between"><h3>${esc(s.name)}</h3>${badge(s.is_archived?'Archived':'Active',s.is_archived?'neutral':'success')}</div><p>${esc(s.description||'Chưa có mô tả.')}</p><div class="card-actions"><button class="btn btn-soft" data-open-subject="${s.id}">Mở</button><button class="icon-btn" data-edit-subject='${esc(JSON.stringify(s))}' title="Chỉnh sửa" aria-label="Chỉnh sửa">${icon('edit')}</button><button class="icon-btn danger" data-delete-subject="${s.id}" title="Xóa" aria-label="Xóa">${icon('trash')}</button></div></div></article>`).join('')}</div>`:emptyState('Chưa có môn học','Tạo môn học đầu tiên để bắt đầu.',button('Tạo môn học',{attrs:'data-create-subject'}))}`; }
 
 export async function documentsView(){ const r=await api.listDocuments({limit:100,offset:0}); return `${pageHeader('Thư viện','Tài liệu là nguồn sự thật.','Quản lý file, xử lý chunk và embedding trước khi dùng cho RAG/quiz.',button('Upload tài liệu',{iconName:'plus',attrs:'data-upload-document'}))}${surface(`<div class="table-wrap"><table><thead><tr><th>Tài liệu</th><th>Trạng thái</th><th>Kích thước</th><th>Trang</th><th>Cập nhật</th><th></th></tr></thead><tbody>${r.items.map(d=>`<tr><td><div class="doc-name"><span class="file-chip">${esc((d.file_extension||'file').replace('.','').toUpperCase())}</span><div><strong>${esc(d.original_name)}</strong><small>${esc(d.mime_type||'')}</small></div></div></td><td>${badge(d.status,statusTone(d.status))}</td><td>${fmtBytes(d.file_size_bytes)}</td><td>${d.page_count??'—'}</td><td>${fmtDate(d.updated_at,true)}</td><td><div class="table-actions"><button class="icon-btn" title="Xem" aria-label="Xem" data-doc-id="${d.id}">${icon('arrow')}</button><button class="icon-btn" title="Xử lý tài liệu" aria-label="Xử lý tài liệu" data-process-doc="${d.id}">${icon('spark')}</button><button class="icon-btn danger" data-delete-doc="${d.id}" title="Xóa" aria-label="Xóa">${icon('trash')}</button></div></td></tr>`).join('')}</tbody></table></div>`,'reveal')}`; }
 
@@ -262,10 +391,10 @@ export async function openDeck(id){ const deck=await api.getDeck(id); modal({tit
 
 export async function reviewDue(){ const cards=await api.dueCards(100); if(!cards.length){toast('Không có thẻ đến hạn.','success');return;} let i=0; const started=new Map(); const show=()=>{ const c=cards[i]; const root=modal({title:`Ôn flashcard ${i+1}/${cards.length}`,body:`<div class="review-card" data-review-card><div class="review-front"><span>Câu hỏi</span><h2>${esc(c.front_text)}</h2>${c.hint?`<p>Gợi ý: ${esc(c.hint)}</p>`:''}<button class="btn btn-soft" data-reveal-answer>Hiện đáp án</button></div><div class="review-back"><span>Đáp án</span><h2>${esc(c.back_text)}</h2><div class="rating-grid">${[['0','Again'],['1','Hard'],['2','Good'],['3','Easy']].map(([r,l])=>`<button class="rating r-${r}" data-rate="${r}" data-card="${c.id}">${l}</button>`).join('')}</div></div></div>`}); started.set(c.id,performance.now()); root.querySelector('[data-reveal-answer]')?.addEventListener('click',()=>root.querySelector('[data-review-card]')?.classList.add('flipped')); root.querySelectorAll('[data-rate]').forEach(b=>b.addEventListener('click',async()=>{setBusy(b,true); try{await api.reviewCard(c.id,{rating:Number(b.dataset.rate),response_time_ms:Math.round(performance.now()-started.get(c.id))}); i++; if(i<cards.length)show(); else{closeModal();toast('Hoàn tất phiên ôn tập!','success');}}catch(e){setBusy(b,false);toast(e.message,'danger')}})); }; show(); }
 
-export async function openPlan(id){ const p=await api.getStudyPlan(id); modal({title:p.title,wide:true,body:`<div class="detail-meta">${badge(p.status,statusTone(p.status))}<span>${fmtDate(p.start_date)} → ${fmtDate(p.exam_date)}</span><span>${p.daily_minutes} phút/ngày</span></div><div class="task-list">${p.tasks.map(t=>`<article class="task-row ${t.status==='COMPLETED'?'done':''}"><div><span class="task-date">${fmtDate(t.task_date)}</span><h4>${esc(t.title)}</h4><p>${esc(t.description||'')}</p></div><select class="input task-status" data-task="${t.id}"><option ${t.status==='PENDING'?'selected':''}>PENDING</option><option ${t.status==='IN_PROGRESS'?'selected':''}>IN_PROGRESS</option><option ${t.status==='COMPLETED'?'selected':''}>COMPLETED</option><option ${t.status==='SKIPPED'?'selected':''}>SKIPPED</option></select></article>`).join('')}</div>`}); }
+export async function openPlan(id,{onClose}={}){ const p=await api.getStudyPlan(id); modal({title:p.title,wide:true,onClose,body:`<div class="detail-meta">${badge(p.status,statusTone(p.status))}<span>${fmtDate(p.start_date)} → ${fmtDate(p.exam_date)}</span><span>${p.daily_minutes} phút/ngày</span></div><div class="task-list">${p.tasks.map(t=>`<article class="task-row ${t.status==='COMPLETED'?'done':''}"><div><span class="task-date">${fmtDate(t.task_date)}</span><h4>${esc(t.title)}</h4><p>${esc(t.description||'')}</p></div><select class="input task-status" data-task="${t.id}"><option ${t.status==='PENDING'?'selected':''}>PENDING</option><option ${t.status==='IN_PROGRESS'?'selected':''}>IN_PROGRESS</option><option ${t.status==='COMPLETED'?'selected':''}>COMPLETED</option><option ${t.status==='SKIPPED'?'selected':''}>SKIPPED</option></select></article>`).join('')}</div>`}); }
 
 // Form modal factories
-export async function createSubjectModal(subject=null){ modal({title:subject?'Chỉnh sửa môn học':'Tạo môn học',body:`<form id="subject-form" data-id="${subject?.id||''}" class="stack-form"><label>Tên<input class="input" name="name" required value="${esc(subject?.name||'')}"></label><label>Mô tả<textarea class="input" name="description" rows="3">${esc(subject?.description||'')}</textarea></label><label>Màu<input class="input color-input" name="color_hex" type="color" value="${esc(subject?.color_hex||'#b8ff5a')}"></label><button class="btn btn-primary" type="submit">Lưu môn học</button></form>`}); }
+export async function createSubjectModal(subject=null){ modal({title:subject?'Chỉnh sửa môn học':'Tạo môn học',body:`<form id="subject-form" data-id="${subject?.id||''}" class="stack-form"><label>Tên<input class="input" name="name" required value="${esc(subject?.name||'')}"></label><label>Mô tả<textarea class="input" name="description" rows="3">${esc(subject?.description||'')}</textarea></label><label>Màu<input class="input color-input" name="color_hex" type="color" value="${subjectColor(subject)}"></label><button class="btn btn-primary" type="submit">Lưu môn học</button></form>`}); }
 export async function uploadModal(){ modal({title:'Upload tài liệu',body:`<form id="upload-form" class="stack-form"><label>File<input class="input" name="file" type="file" accept=".pdf,.docx,.txt" required></label><label>Môn học${await subjectSelect()}</label><label class="switch-row"><input type="checkbox" name="process_now" checked><span>Process ngay sau upload</span></label><button class="btn btn-primary" type="submit">Upload</button><div class="upload-progress" data-upload-progress><i></i></div></form>`}); }
 export async function conversationModal(){ const docs=await api.listDocuments({limit:100,offset:0}); modal({title:'Cuộc trò chuyện mới',body:`<form id="conversation-form" class="stack-form"><label>Tiêu đề<input class="input" name="title" placeholder="Ôn tập chương 1"></label><label>Môn học${await subjectSelect()}</label><label>Tài liệu liên quan<select class="input" name="document_ids" multiple size="6">${docs.items.map(d=>`<option value="${d.id}">${esc(d.original_name)}</option>`).join('')}</select><small>Giữ Ctrl/Cmd để chọn nhiều file.</small></label><button class="btn btn-primary" type="submit">Tạo cuộc trò chuyện</button></form>`}); }
 async function readyDocumentMultiSelect(name='document_ids'){
@@ -379,11 +508,11 @@ export async function exportModal(){
 export async function renderRoute(route){
  const clean=route.replace(/^#?/,'')||'/';
  if(!isAuthed()) return {html:landing(),publicPage:true,route:'/'};
- let content;
+ let content, page={};
  switch(clean){
-  case '/': content=await dashboard(); break; case '/subjects': content=await subjectsView(); break; case '/documents': content=await documentsView(); break; case '/chat': content=await chatView(); break; case '/quizzes': content=await quizzesView(); break; case '/flashcards': content=await flashcardsView(); break; case '/study-plans': content=await studyPlansView(); break; case '/analytics': content=await analyticsView(); break; case '/community': content=await communityView(); break; case '/exports': content=await exportsView(); break; case '/notifications': content=await notificationsView(); break; case '/profile': content=await profileView(); break; case '/developer': content=developerView(); break; default: content=emptyState('Không tìm thấy trang',clean,button('Về tổng quan',{attrs:'onclick="location.hash=\'#\/\'"'}));
+  case '/': page=await dashboard(); content=page.html; break; case '/subjects': content=await subjectsView(); break; case '/documents': content=await documentsView(); break; case '/chat': content=await chatView(); break; case '/quizzes': content=await quizzesView(); break; case '/flashcards': content=await flashcardsView(); break; case '/study-plans': content=await studyPlansView(); break; case '/analytics': content=await analyticsView(); break; case '/community': content=await communityView(); break; case '/exports': content=await exportsView(); break; case '/notifications': content=await notificationsView(); break; case '/profile': content=await profileView(); break; case '/developer': content=developerView(); break; default: content=emptyState('Không tìm thấy trang',clean,button('Về tổng quan',{attrs:'onclick="location.hash=\'#\/\'"'}));
  }
- return {html:shell(content,clean),route:clean};
+ return {html:shell(content,clean,{topAction:page.topAction,cls:page.scene?'dash':''}),route:clean,scene:page.scene};
 }
 
 export function hydrateVisuals(){ revealElements(); initTilt(); }

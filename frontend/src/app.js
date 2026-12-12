@@ -31,11 +31,14 @@ import {
   openPlan,
 } from "./views.js";
 import { startLanding } from "./landing-scene.js";
+import { startDashboard } from "./dashboard-scene.js";
 
 const app = document.getElementById("app");
 let renderId = 0;
 let shownRoute = null;
-let stopLanding = null; // có giá trị khi đang ở Landing
+let stopScene = null; // hàm dừng cảnh 3D của trang đang mở (Landing hoặc Tổng quan)
+let onLanding = false;
+let planChanged = false; // vừa đổi trạng thái nhiệm vụ trong hộp kế hoạch
 
 function currentRoute() {
   return location.hash.replace(/^#/, "") || "/";
@@ -84,20 +87,26 @@ async function render() {
   const waiting = setTimeout(() => {
     const content = document.querySelector(".app-shell .content");
     if (id !== renderId || !content || route === shownRoute) return;
+    leaveScene();
+    content.className = "content";
     content.innerHTML = skeletonCards(6);
     app.classList.remove("is-changing");
   }, 250);
   try {
     const result = await renderRoute(route);
     if (id !== renderId) return;
-    const first = shownRoute === null;
-    const left = leaveLanding();
+    const previous = shownRoute;
+    const wasLanding = onLanding;
+    leaveScene();
     shownRoute = route;
     app.innerHTML = result.html;
     const landingEl = app.querySelector(".landing");
-    if (landingEl) stopLanding = startLanding(landingEl);
-    // Landing dài hơn trang trong app: đổi qua lại thì về đầu trang
-    if (!first && left !== Boolean(landingEl))
+    onLanding = Boolean(landingEl);
+    if (landingEl) stopScene = startLanding(landingEl);
+    else if (result.scene)
+      stopScene = startDashboard(app.querySelector(".dash"), result.scene);
+    // Sang trang khác thì về đầu trang; tải lại chính trang đó thì giữ chỗ đang xem
+    if (previous !== null && (previous !== route || wasLanding !== onLanding))
       window.scrollTo({ top: 0, behavior: "instant" });
     if (landingEl) scrollToSection(route);
     bindEvents();
@@ -106,7 +115,8 @@ async function render() {
     if (isAuthed()) updateTopbarStatus();
   } catch (e) {
     console.error(e);
-    leaveLanding();
+    leaveScene();
+    onLanding = false;
     app.innerHTML = `<main class="fatal"><h1>Không thể tải trang</h1><p>${esc(e.message)}</p><button class="btn btn-primary" onclick="location.reload()">Thử lại</button></main>`;
     toast(e.message || "Có lỗi xảy ra", "danger");
   } finally {
@@ -114,12 +124,10 @@ async function render() {
   }
 }
 
-// Dừng cảnh 3D và trả bộ nhớ GPU trước khi #app bị thay. Trả về true nếu vừa ở Landing.
-function leaveLanding() {
-  const was = Boolean(stopLanding);
-  stopLanding?.();
-  stopLanding = null;
-  return was;
+// Dừng cảnh 3D và trả bộ nhớ GPU trước khi phần tử chứa nó bị thay
+function leaveScene() {
+  stopScene?.();
+  stopScene = null;
 }
 
 function scrollToSection(route) {
@@ -248,7 +256,7 @@ function bindEvents() {
     generatePlanModal().then(bindModalEvents),
   );
   on("[data-plan-id]", "click", (e) =>
-    openPlan(Number(e.currentTarget.dataset.planId))
+    openPlan(Number(e.currentTarget.dataset.planId), { onClose: planClosed })
       .then(bindModalEvents)
       .catch((err) => toast(err.message, "danger")),
   );
@@ -1039,10 +1047,17 @@ async function submitGeneratePlan(e) {
 async function updateTask(e) {
   try {
     await api.updateStudyTask(Number(e.target.dataset.task), e.target.value);
+    planChanged = true;
     toast("Đã cập nhật task", "success");
   } catch (err) {
     toast(err.message, "danger");
   }
+}
+
+// Tổng quan có hiện trạng thái nhiệm vụ hôm nay, nên đóng hộp kế hoạch thì tải lại nếu vừa đổi
+function planClosed() {
+  if (planChanged && currentRoute() === "/") render();
+  planChanged = false;
 }
 
 async function submitCommunity(e) {
@@ -1187,7 +1202,7 @@ window.addEventListener("resize", () => {
 
 window.addEventListener("hashchange", () => {
   // Trong Landing, #features, #workflow, #tech chỉ cuộn trang; dựng lại sẽ chạy lại cảnh 3D
-  if (!stopLanding || isAuthed()) return render();
+  if (!onLanding || isAuthed()) return render();
   if (currentRoute().startsWith("/")) window.scrollTo({ top: 0 });
 });
 window.addEventListener("ssa:auth-expired", () => {

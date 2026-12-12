@@ -152,6 +152,11 @@ export function button(label, {variant='primary', iconName=null, attrs='', cls='
   return `<button class="btn btn-${variant} ${cls}" ${attrs}>${iconName?icon(iconName):''}<span>${esc(label)}</span></button>`;
 }
 
+// Chữ tiếng Việt cho một giá trị thô, không kèm khung badge
+export function label(text) {
+  return LABELS[String(text).toUpperCase()]?.[0] || text;
+}
+
 export function badge(text, tone='neutral') {
   const [label, iconName] = LABELS[String(text).toUpperCase()] || [text];
   return `<span class="badge badge-${tone}">${iconName?icon(iconName):''}${esc(label)}</span>`;

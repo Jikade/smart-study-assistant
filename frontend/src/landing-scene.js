@@ -1,59 +1,24 @@
 /* Cảnh 3D bàn học ở đầu trang Landing và vân gỗ cho các mặt bàn bên dưới.
-   Chuyển từ redesign-preview.html. three.js chỉ tải khi vào Landing; importmap nằm trong index.html.
+   Chuyển từ redesign-preview.html. Phần tải three.js, giải phóng, dừng vẽ dùng chung nằm ở scene-kit.js.
    startLanding() trả về hàm dừng: gỡ listener, ngừng vẽ, giải phóng bộ nhớ GPU. */
 
-const motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
+import { applyWoodGrain, canUse3D, createRenderer, loadThree, motionQuery, paceGuard, paintTexture, paintWood, releaseRenderer, watchStage } from './scene-kit.js';
 
 export function startLanding(landing){
-  const ctl = new AbortController(), {signal} = ctl;
-  const c = document.createElement('canvas'); c.width = 2048; c.height = 512; paintWood(c.getContext('2d'), c.width, c.height);
-  c.toBlob(blob => {
-    if (signal.aborted || !blob) return;
-    const url = URL.createObjectURL(blob); landing.style.setProperty('--wood-grain', `url(${url})`);
-    signal.addEventListener('abort', () => URL.revokeObjectURL(url));
-  });
-  startHero(landing.querySelector('.hero'), signal);
+  const ctl = new AbortController();
+  applyWoodGrain(landing, ctl.signal);
+  startHero(landing.querySelector('.hero'), ctl.signal);
   return () => ctl.abort();
 }
 
-// Bốn tấm ván gỗ sồi sáng, seed cố định nên lần nào cũng ra cùng một mặt bàn
-function paintWood(g, w, h){
-  const ph = h/4; let seed = 7; const rnd = () => (seed = seed*16807 % 2147483647) / 2147483647;
-  for (let p=0;p<4;p++){
-    g.fillStyle = ['#DDB98A','#D6AF7E','#E1BF92','#D9B484'][p]; g.fillRect(0,p*ph,w,ph);
-    for (let i=0;i<46;i++){ const y=p*ph+rnd()*ph, a=rnd()*5; g.strokeStyle=`rgba(140,88,44,${.05+rnd()*.13})`; g.lineWidth=.6+rnd()*1.8; g.beginPath(); g.moveTo(0,y); g.bezierCurveTo(w*.3,y+a,w*.6,y-a,w,y); g.stroke(); }
-    g.fillStyle='rgba(110,66,32,.4)'; g.fillRect(0,p*ph,w,2);
-  }
-}
-
-function hasWebGL(){
-  const gl = document.createElement('canvas').getContext('webgl2');
-  gl?.getExtension('WEBGL_lose_context')?.loseContext();
-  return Boolean(gl);
-}
-
 async function startHero(hero, signal){
-  // Không dựng 3D thì tranh tĩnh .hero-fallback vẫn ở nguyên đó
-  if (new URLSearchParams(location.search).has('no3d') || !hasWebGL()) return;
+  if (!canUse3D()) return;   // tranh tĩnh .hero-fallback vẫn ở nguyên đó
   let renderer, scene;
-  const release = () => {
-    if (!renderer) return;
-    scene?.traverse(o => {
-      o.geometry?.dispose();
-      if (o.material){ for (const v of Object.values(o.material)) if (v?.isTexture) v.dispose(); o.material.dispose(); }
-      if (o.isLight) o.dispose();
-    });
-    renderer.domElement.remove(); renderer.dispose(); renderer.forceContextLoss(); renderer = scene = null;
-  };
+  const release = () => { if (renderer) releaseRenderer(renderer, scene ? [scene] : []); renderer = scene = null; };
   try {
-    const [THREE, {RoundedBoxGeometry}] = await Promise.all([import('three'), import('three/addons/geometries/RoundedBoxGeometry.js')]);
-    // Chữ trên sách và thẻ vẽ bằng canvas nên phải chờ font
-    await Promise.race([Promise.all([document.fonts.load('700 40px "Bricolage Grotesque"','ỗữặ'), document.fonts.load('500 24px "Be Vietnam Pro"','ỗữặ')]), new Promise(r => setTimeout(r,2500))]);
+    const {THREE, RoundedBoxGeometry} = await loadThree();
     if (signal.aborted) return;   // đã rời trang trong lúc tải
-
-    renderer = new THREE.WebGLRenderer({antialias:true, alpha:true, powerPreference:'low-power'});
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
-    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer = createRenderer(THREE);
     scene = new THREE.Scene();
     buildDesk(THREE, RoundedBoxGeometry, renderer, scene, hero, signal);
     hero.classList.add('ready');
@@ -65,13 +30,13 @@ async function startHero(hero, signal){
 }
 
 function buildDesk(THREE, RoundedBoxGeometry, renderer, scene, hero, signal){
-  const art = hero.querySelector('.hero-art'), app = document.getElementById('app');
+  const art = hero.querySelector('.hero-art');
   const canvas = renderer.domElement; art.append(canvas);
   const camera = new THREE.PerspectiveCamera(30, 1, .1, 60);
   const root = new THREE.Group(); scene.add(root);
   const mat = (color, o={}) => new THREE.MeshStandardMaterial({color, roughness:.78, ...o});
   const add = (geo, m, pos=[0,0,0], parent=root) => { const o = new THREE.Mesh(geo, m); o.position.set(...pos); o.castShadow = o.receiveShadow = true; parent.add(o); return o; };
-  const paint = (w, h, draw) => { const c = document.createElement('canvas'); c.width=w; c.height=h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+  const paint = (w, h, draw) => paintTexture(THREE, w, h, draw);
   const wrap = (g, text, x, y, max, lh) => { let line=''; for (const w of text.split(' ')){ if (line && g.measureText(line+w).width > max){ g.fillText(line.trim(),x,y); y+=lh; line=''; } line += w+' '; } g.fillText(line.trim(),x,y); return y+lh; };
   let seed = 7; const rnd = () => (seed = seed*16807 % 2147483647) / 2147483647;
 
@@ -223,20 +188,15 @@ function buildDesk(THREE, RoundedBoxGeometry, renderer, scene, hero, signal){
   }
 
   /* Chỉ vẽ khi nhìn thấy; tự hạ chất lượng nếu máy đuối */
-  let raf = 0, last = 0, seen = false, slow = 0, count = 0, quality = 0;
-  function tick(t){
-    raf = requestAnimationFrame(tick); const gap = (t-last)/1000; last = t; frame(Math.min(gap,.05));
-    if (quality < 2 && gap < .5 && ++count > 30){ slow += gap > .026; if (count === 120){ if (slow > 45){ quality++; if (quality === 1) renderer.setPixelRatio(1); else { renderer.shadowMap.autoUpdate = false; } resize(); } slow = 0; count = 0; } }
-  }
-  const covered = () => app.inert;   // hộp thoại đang che trang thì không cần vẽ
-  function sync(){ const run = seen && !covered() && !document.hidden && !motionQuery.matches; if (run && !raf){ last = performance.now(); raf = requestAnimationFrame(tick); } if (!run && raf){ cancelAnimationFrame(raf); raf = 0; } }
+  let raf = 0, last = 0;
+  const pace = paceGuard(level => { if (level === 1) renderer.setPixelRatio(1); else renderer.shadowMap.autoUpdate = false; resize(); });
+  function tick(t){ raf = requestAnimationFrame(tick); const gap = (t-last)/1000; last = t; frame(Math.min(gap,.05)); pace(gap); }
+  function sync(){ const run = watch.active() && !motionQuery.matches; if (run && !raf){ last = performance.now(); raf = requestAnimationFrame(tick); } if (!run && raf){ cancelAnimationFrame(raf); raf = 0; } }
+  const watch = watchStage([hero], signal, sync);
   const sized = new ResizeObserver(resize); sized.observe(art);
-  const visible = new IntersectionObserver(([e]) => { seen = e.isIntersecting; sync(); }); visible.observe(hero);
-  const dialog = new MutationObserver(sync); dialog.observe(app, {attributeFilter:['inert']});
-  signal.addEventListener('abort', () => { cancelAnimationFrame(raf); raf = 0; sized.disconnect(); visible.disconnect(); dialog.disconnect(); });
-  document.addEventListener('visibilitychange', sync, {signal});
+  signal.addEventListener('abort', () => { cancelAnimationFrame(raf); raf = 0; sized.disconnect(); });
   motionQuery.addEventListener('change', () => { aim.x=-.1; aim.y=-.2; sync(); frame(0); }, {signal});
-  canvas.addEventListener('webglcontextlost', () => { hero.classList.remove('ready'); seen = false; sync(); }, {signal});
+  canvas.addEventListener('webglcontextlost', () => { hero.classList.remove('ready'); watch.stop(); sync(); }, {signal});
 
   resize(); frame(0);
 }
