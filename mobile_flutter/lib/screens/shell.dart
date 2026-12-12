@@ -375,7 +375,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   child: Pressable(
                                       child: BookSpine(
                                           title: '${s['name']}',
-                                          color: _cover(s['color_hex']),
+                                          color: subjectColor(s['color_hex']),
                                           height: _bookHeights[
                                               i % _bookHeights.length],
                                           onTap: _openSubjects))),
@@ -390,14 +390,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   borderRadius: StudyRadius.paper,
                   child: CustomPaint(painter: WoodPainter(c.wood)))),
         ]));
-  }
-
-  /// Màu bìa của môn; thiếu hoặc sai dạng thì dùng màu đất nung như trên web.
-  Color _cover(Object? hex) {
-    final value = RegExp(r'^#([0-9a-fA-F]{6})$').firstMatch('${hex ?? ''}');
-    return value == null
-        ? const Color(0xFFC8643B)
-        : Color(0xFF000000 | int.parse(value[1]!, radix: 16));
   }
 
   Widget _bench(BuildContext context) {

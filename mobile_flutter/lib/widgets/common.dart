@@ -141,8 +141,7 @@ class _PressableState extends State<Pressable> {
         onPointerCancel: (_) => _release(),
         child: TweenAnimationBuilder<double>(
           tween: Tween(end: down ? 1 : 0),
-          duration:
-              motion(context, down ? StudyMotion.fast : StudyMotion.lift),
+          duration: motion(context, down ? StudyMotion.fast : StudyMotion.lift),
           curve: StudyMotion.ease,
           builder: (context, t, child) => Transform(
             alignment: Alignment.center,
@@ -337,15 +336,17 @@ class _AsyncViewState extends State<AsyncView> {
                     const CircularProgressIndicator(),
                     const SizedBox(height: StudySpace.s16),
                     Text('Đang tải…',
-                        style: Theme.of(context).textTheme.bodyMedium!.copyWith(
-                            color: StudyColors.of(context).inkSoft)),
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodyMedium!
+                            .copyWith(color: StudyColors.of(context).inkSoft)),
                   ])));
         }
         if (snapshot.hasError) {
           return Column(mainAxisSize: MainAxisSize.min, children: [
             EmptyState(
                 title: 'Chưa tải được dữ liệu',
-                message: '${snapshot.error}',
+                message: serverMessage(snapshot.error!),
                 icon: Icons.cloud_off_outlined),
             OutlinedButton.icon(
                 onPressed: () => setState(() => future = widget.load()),
@@ -364,12 +365,22 @@ class ActionButton extends StatefulWidget {
       required this.action,
       this.icon = Icons.add,
       this.iconColor,
-      this.secondary = false});
+      this.secondary = false,
+      this.danger = false,
+      this.enabled = true,
+      this.errorText = serverMessage});
   final String label;
   final Future<void> Function() action;
   final IconData icon;
   final Color? iconColor;
   final bool secondary;
+
+  /// Thao tác xóa: chữ và hình màu đỏ gạch.
+  final bool danger;
+  final bool enabled;
+
+  /// Đổi lỗi của [action] thành câu báo cho người dùng.
+  final String Function(Object error) errorText;
   @override
   State<ActionButton> createState() => _ActionButtonState();
 }
@@ -381,7 +392,7 @@ class _ActionButtonState extends State<ActionButton> {
     try {
       await widget.action();
     } catch (e) {
-      if (mounted) toast(context, e);
+      if (mounted) toast(context, widget.errorText(e));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -396,11 +407,18 @@ class _ActionButtonState extends State<ActionButton> {
             child: CircularProgressIndicator(
                 strokeWidth: 2.5, color: StudyColors.of(context).inkSoft))
         : Icon(widget.icon, size: 20, color: widget.iconColor);
-    final label = Text(busy ? 'Đang xử lý…' : widget.label,
-        textAlign: TextAlign.center);
-    final onPressed = busy ? null : run;
+    final label =
+        Text(busy ? 'Đang xử lý…' : widget.label, textAlign: TextAlign.center);
+    final onPressed = busy || !widget.enabled ? null : run;
     return widget.secondary
-        ? OutlinedButton.icon(onPressed: onPressed, icon: icon, label: label)
+        ? OutlinedButton.icon(
+            style: widget.danger
+                ? OutlinedButton.styleFrom(
+                    foregroundColor: StudyColors.of(context).brickDeep)
+                : null,
+            onPressed: onPressed,
+            icon: icon,
+            label: label)
         : FilledButton.icon(onPressed: onPressed, icon: icon, label: label);
   }
 }
@@ -460,13 +478,214 @@ class ItemTile extends StatelessWidget {
   }
 }
 
-Future<bool> confirm(BuildContext context, String message) async => await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: const Text('Xác nhận'), content: Text(message), actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Hủy')), FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Đồng ý'))])) ?? false;
+/// Câu báo lỗi cho người dùng. [byStatus] là câu riêng theo mã lỗi của từng thao tác.
+/// Câu đã là tiếng Việt thì giữ nguyên, lỗi kết nối và lỗi máy chủ đổi thành câu chung.
+String serverMessage(Object e, [Map<int, String> byStatus = const {}]) {
+  final status = e is ApiException ? e.status : null;
+  final text = '$e';
+  if (status == null &&
+      (text.startsWith('Không kết nối được API') ||
+          text.startsWith('Máy chủ phản hồi quá lâu') ||
+          text.startsWith('Tải lên quá lâu'))) {
+    return 'Chưa kết nối được máy chủ. Kiểm tra mạng rồi thử lại.';
+  }
+  if (byStatus[status] case final own?) return own;
+  if (status != null && status >= 500 && !isVietnamese(text)) {
+    return 'Máy chủ đang gặp sự cố. Thử lại sau ít phút.';
+  }
+  return text;
+}
 
-Future<Json?> fieldsDialog(BuildContext context, String title, Map<String, String> fields, {Json initial = const {}}) async {
-  final controllers = {for (final key in fields.keys) key: TextEditingController(text: '${initial[key] ?? ''}')};
+bool isVietnamese(String text) => RegExp(
+        '[ăâđêôơưàảãáạằẳẵắặầẩẫấậèẻẽéẹềểễếệìỉĩíịòỏõóọồổỗốộờởỡớợùủũúụừửữứựỳỷỹýỵ]',
+        caseSensitive: false)
+    .hasMatch(text);
+
+/// Ngày theo giờ máy, ví dụ 12/9/2026 hoặc 18:34, 12/9/2026.
+String dateText(Object? iso, {bool time = false}) {
+  final d = DateTime.tryParse('${iso ?? ''}')?.toLocal();
+  if (d == null) return '';
+  final day = '${d.day}/${d.month}/${d.year}';
+  return time ? '${d.hour}:${'${d.minute}'.padLeft(2, '0')}, $day' : day;
+}
+
+/// Sắc thái của nhãn trạng thái.
+enum Tone { good, warn, bad, idle }
+
+/// Nhãn trạng thái: luôn có hình đi kèm chữ, không chỉ dựa vào màu.
+class StatusBadge extends StatelessWidget {
+  const StatusBadge(this.text, {super.key, this.tone = Tone.idle});
+  final String text;
+  final Tone tone;
+  @override
+  Widget build(BuildContext context) {
+    final c = StudyColors.of(context);
+    final (back, ink, icon) = switch (tone) {
+      Tone.good => (c.sageTint, c.sageDeep, Icons.check_rounded),
+      Tone.warn => (c.honeyTint, c.honeyDeep, Icons.schedule_rounded),
+      Tone.bad => (c.brickTint, c.brickDeep, Icons.warning_amber_rounded),
+      Tone.idle => (c.idleTint, c.inkMid, Icons.circle_outlined),
+    };
+    return Container(
+        padding: const EdgeInsets.fromLTRB(9, 4, 12, 4),
+        decoration: BoxDecoration(color: back, borderRadius: StudyRadius.pill),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 16, color: ink),
+          const SizedBox(width: 6),
+          Flexible(
+              child: Text(text,
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleSmall!
+                      .copyWith(color: ink))),
+        ]));
+  }
+}
+
+/// Khung báo lỗi đặt ngay tại chỗ xảy ra lỗi.
+class ErrorNote extends StatelessWidget {
+  const ErrorNote(this.text, {super.key});
+  final String text;
+  @override
+  Widget build(BuildContext context) {
+    final c = StudyColors.of(context);
+    return Semantics(
+        liveRegion: true,
+        child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+                color: c.brickTint, borderRadius: StudyRadius.control),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(Icons.warning_amber_rounded,
+                      size: 20, color: c.brickDeep)),
+              const SizedBox(width: 10),
+              Expanded(
+                  child: Text(text,
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodyMedium!
+                          .copyWith(color: c.brickDeep))),
+            ])));
+  }
+}
+
+/// Hộp hỏi lại. Với thao tác xóa thì đặt [danger], [ok] và [cancel] ghi rõ việc sẽ làm.
+Future<bool> confirm(BuildContext context, String message,
+        {String title = 'Xác nhận',
+        String ok = 'Đồng ý',
+        String cancel = 'Hủy',
+        bool danger = false}) async =>
+    await showDialog<bool>(
+        context: context,
+        builder: (dialog) {
+          final c = StudyColors.of(dialog);
+          return AlertDialog(
+              title: Text(title),
+              content: SingleChildScrollView(child: Text(message)),
+              actionsOverflowButtonSpacing: 8,
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(dialog, false),
+                    child: Text(cancel)),
+                FilledButton(
+                    style: danger
+                        ? FilledButton.styleFrom(
+                            backgroundColor: c.brickTint,
+                            foregroundColor: c.brickDeep,
+                            backgroundBuilder: (_, __, child) => child!)
+                        : null,
+                    onPressed: () => Navigator.pop(dialog, true),
+                    child: Text(ok)),
+              ]);
+        }) ??
+    false;
+
+/// Hộp nhập vài ô chữ. Trả về null khi hủy.
+Future<Json?> fieldsDialog(
+        BuildContext context, String title, Map<String, String> fields,
+        {Json initial = const {}, String ok = 'Tiếp tục', int? maxLength}) =>
+    showDialog<Json>(
+        context: context,
+        builder: (_) => _FieldsDialog(title, fields, initial, ok, maxLength));
+
+class _FieldsDialog extends StatefulWidget {
+  const _FieldsDialog(
+      this.title, this.fields, this.initial, this.ok, this.maxLength);
+  final String title, ok;
+  final Map<String, String> fields;
+  final Json initial;
+  final int? maxLength;
+  @override
+  State<_FieldsDialog> createState() => _FieldsDialogState();
+}
+
+class _FieldsDialogState extends State<_FieldsDialog> {
   final form = GlobalKey<FormState>();
-  final result = await showDialog<Json>(context: context, builder: (c) => AlertDialog(title: Text(title), content: SingleChildScrollView(child: Form(key: form, child: Column(mainAxisSize: MainAxisSize.min, children: [for (final e in fields.entries) Padding(padding: const EdgeInsets.only(top: 14), child: TextFormField(controller: controllers[e.key], decoration: InputDecoration(labelText: e.value), validator: (v) => v == null || v.trim().isEmpty ? 'Vui lòng nhập ${e.value.toLowerCase()}' : null))]))), actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Hủy')), FilledButton(onPressed: () { if (form.currentState!.validate()) Navigator.pop(c, {for (final e in controllers.entries) e.key: e.value.text.trim()}); }, child: const Text('Tiếp tục'))]));
-  // Dispose after the dialog's reverse animation has completed.
-  Future<void>.delayed(const Duration(seconds: 1), () { for (final c in controllers.values) { c.dispose(); } });
-  return result;
+  late final controllers = {
+    for (final key in widget.fields.keys)
+      key: TextEditingController(text: '${widget.initial[key] ?? ''}')
+  };
+
+  @override
+  void dispose() {
+    for (final c in controllers.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _submit() {
+    if (!form.currentState!.validate()) return;
+    Navigator.pop(context,
+        {for (final e in controllers.entries) e.key: e.value.text.trim()});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final last = widget.fields.keys.last;
+    return AlertDialog(
+        title: Text(widget.title),
+        content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+                child: Form(
+                    key: form,
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      for (final e in widget.fields.entries)
+                        Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: TextFormField(
+                                controller: controllers[e.key],
+                                autofocus: e.key == widget.fields.keys.first,
+                                maxLength: widget.maxLength,
+                                textInputAction: e.key == last
+                                    ? TextInputAction.done
+                                    : TextInputAction.next,
+                                onFieldSubmitted:
+                                    e.key == last ? (_) => _submit() : null,
+                                // Bộ đếm chỉ hiện khi gần chạm giới hạn
+                                buildCounter: (context,
+                                        {required currentLength,
+                                        required isFocused,
+                                        maxLength}) =>
+                                    maxLength != null &&
+                                            currentLength > maxLength * .8
+                                        ? Text('$currentLength/$maxLength')
+                                        : null,
+                                decoration: InputDecoration(labelText: e.value),
+                                validator: (v) => v == null || v.trim().isEmpty
+                                    ? 'Vui lòng nhập ${e.value.toLowerCase()}'
+                                    : null))
+                    ])))),
+        actionsOverflowButtonSpacing: 8,
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Hủy')),
+          FilledButton(onPressed: _submit, child: Text(widget.ok)),
+        ]);
+  }
 }

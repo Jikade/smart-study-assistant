@@ -580,6 +580,16 @@ class DeskPage extends StatelessWidget {
   }
 }
 
+/// Màu bìa của môn học. Thiếu, sai dạng hoặc là màu mặc định cũ của web
+/// (#b8ff5a) thì dùng màu đất nung, giống frontend/src/views.js.
+Color subjectColor(Object? hex) {
+  final value =
+      RegExp(r'^#([0-9a-f]{6})$').firstMatch('${hex ?? ''}'.toLowerCase())?[1];
+  return value == null || value == 'b8ff5a'
+      ? const Color(0xFFC8643B)
+      : Color(0xFF000000 | int.parse(value, radix: 16));
+}
+
 /// Gáy sách trên giá. [color] là màu bìa của môn.
 class BookSpine extends StatelessWidget {
   const BookSpine(

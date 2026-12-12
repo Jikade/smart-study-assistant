@@ -134,7 +134,7 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 - Chia sẻ lại một mục đã có trên bảng thì báo là đã có từ trước. Lý do: backend trả bài cũ, tiêu đề và mô tả mới không được lưu.
 - Lỗi chia sẻ hiện trong form bằng tiếng Việt. Không có quiz hay bộ thẻ nào thì nút Chia sẻ bị khóa.
 
-## Xuất file (chưa commit)
+## Xuất file (commit `6652e23`)
 
 - Gọi thêm `api.listQuizzes`, `api.listDecks`, `api.listStudyPlans` khi mở trang để ghi tên nội dung thay cho mã. Gọi lỗi hoặc nội dung đã bị xóa thì ghi loại và số, ví dụ "Quiz số 12". Lý do: API xuất file chỉ trả loại và mã.
 - Lỗi của backend được đổi sang tiếng Việt bằng `exportErrorText()` trong `views.js`, dùng cho cả danh sách và form. Lỗi lạ thành câu chung.
@@ -145,20 +145,20 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 - Định dạng là hai ô chọn thay cho `<select>`, vẫn là `name="file_format"` với `DOCX` và `PDF`, mặc định DOCX.
 - Form nói trước tệp gồm những gì, trong đó tệp quiz có đánh dấu đáp án đúng. Câu này viết theo `export_service.py`; backend đổi nội dung tệp thì phải sửa `EXPORT_CONTENT` trong `views.js`.
 
-## Thông báo (chưa commit)
+## Thông báo (commit `6652e23`)
 
 - Không hiện `payload` dạng JSON nữa. Lý do: đây là dữ liệu kỹ thuật, tiêu đề và nội dung đã đủ nghĩa.
 - Nhóm theo Hôm nay, Hôm qua, 7 ngày qua, Trước đó, tính theo giờ máy. Thứ tự giữ như backend trả về.
 - Nút "Đã đọc" khóa lại trong lúc gửi; thông báo không còn nữa (404) thì báo và tải lại danh sách.
 
-## Hồ sơ (chưa commit)
+## Hồ sơ (commit `6652e23`)
 
 - Sửa lỗi có sẵn từ `main`: liên kết ảnh đại diện hỏng thì trang báo lỗi JavaScript và không hiện chữ cái đầu của tên. Lý do: `onerror` xóa ảnh trước rồi mới tìm phần tử cha.
 - Họ tên dưới 2 ký tự bị chặn ở client, lỗi hiện ngay dưới ô. Lý do: trước đây để trống tên vẫn báo đã lưu dù tên không đổi.
 - Các ô được cắt khoảng trắng hai đầu và giới hạn độ dài theo backend (150, 64, 20 ký tự). Lỗi lưu hiện trong form bằng tiếng Việt.
 - Lưu xong mà đã sang trang khác thì không vẽ lại trang đó.
 
-## Developer và trang không tìm thấy (chưa commit)
+## Developer và trang không tìm thấy (commit `6652e23`)
 
 - Nhãn "Public" ở Developer giữ nguyên tiếng Anh như `main`. Lý do: bảng dịch `LABELS` đã đổi nhầm nó thành "Công khai".
 - Địa chỉ sai thì ghi "Không có trang nào ở địa chỉ …" thay cho chỉ ghi địa chỉ.
@@ -177,7 +177,7 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 - Bỏ dòng "CHÀO MỪNG TRỞ LẠI" trên lời chào.
 - `test/widget_test.dart` hỏng sẵn từ `main` (gọi `MyApp`), không sửa. Chạy `flutter test` cả thư mục thì lỗi biên dịch này kéo theo báo lỗi nạp `advanced_test.dart`; chạy riêng các file còn lại thì đạt 9 trên 9.
 
-## Mobile: Đăng nhập, Trang chủ, Cá nhân (lượt M2, chưa commit)
+## Mobile: Đăng nhập, Trang chủ, Cá nhân (lượt M2, commit `b56ac00`)
 
 - Thêm `lib/widgets/desk.dart`: cảnh bàn học vẽ bằng `CustomPainter`, dùng chung cho Đăng nhập, lỗi kết nối, màn hình chờ và Trang chủ. Không thêm package hay ảnh nào.
 - Đăng nhập: lỗi từ máy chủ đổi thành câu tiếng Việt theo mã 401, 403, 404, 409, 422, mất mạng và lỗi khác. Lý do: trước đây hiện nguyên văn tiếng Anh và chi tiết kỹ thuật.
@@ -190,6 +190,36 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 - Cá nhân: các mục gom thành hai nhóm Học tập và Cài đặt, đích đến như cũ. Ba nút giao diện có chữ Sáng, Tự động, Tối thay cho hình. Không có ảnh đại diện thì hiện chữ cái đầu của tên, giống web.
 - Nội dung các tab chạy xuống dưới thanh điều hướng nổi; lề cuối trang tính theo chiều cao thật của thanh này. Lý do: lề cố định 120 có thể bị che trên máy có thanh điều hướng 3 nút.
 
+## Mobile: Tài liệu, Môn học, Trợ lý AI (lượt M3, chưa commit)
+
+Dùng chung, áp dụng cho mọi màn hình kể cả các màn hình chưa làm lại:
+
+- `serverMessage()` trong `common.dart` đổi lỗi mất kết nối và lỗi máy chủ tiếng Anh thành câu tiếng Việt, dùng cho `AsyncView` và `ActionButton`. Lý do: trước đây hiện nguyên văn chi tiết kỹ thuật.
+- `confirm()` có tiêu đề, "Giữ lại" và tên việc sẽ làm trên nút. `fieldsDialog()` báo lỗi ngay dưới ô, nhấn Enter để gửi, giới hạn được độ dài. Các tham số thêm đều tùy chọn, nơi gọi cũ không phải sửa.
+
+Tài liệu:
+
+- Trạng thái và lý do lỗi viết như web. `docErrorText()` trong `library.dart` là bản chép của hàm cùng tên trong `views.js`; sửa một bên thì sửa cả bên kia.
+- "Tạo chỉ mục AI" bị khóa khi tài liệu chưa `READY`. Lý do: backend luôn từ chối (400).
+- Xử lý hỏng thì tải lại tài liệu và hiện lý do. Lý do: backend đã đổi trạng thái dù báo lỗi.
+- Màn hình chọn tài liệu chặn ở 20 tài liệu và ghi số đang chọn trên nút.
+
+Môn học:
+
+- Bìa vở lấy màu từ `color_hex`. Tạo môn trên điện thoại vẫn gửi màu cố định `#6654D9` như cũ, nên môn tạo từ đây đều màu tím; đổi màu ở web. Lý do: thêm ô chọn màu là tính năng mới.
+- Tên môn dài tối đa 150 ký tự; lỗi 404, 409, 422 có câu tiếng Việt.
+- Hộp xóa nói rõ phần nào được giữ, phần nào mất. Mức nắm vững có nhãn tiếng Việt kèm màu và icon.
+
+Trợ lý AI:
+
+- Hỏi hỏng thì câu hỏi ở lại kèm "Gửi lại câu hỏi". Lý do: như web, backend không lưu câu hỏi khi trả lời lỗi.
+- Câu hỏi hiện ngay khi gửi, có đếm giây lúc chờ, và gõ sẵn được câu tiếp theo. Lý do: AI có thể mất cả phút.
+- Tin nhắn xếp theo `id`; Markdown và `[SOURCE n]` đổi thành chữ dễ đọc, giống web.
+- Thêm phần nguồn, gộp theo tài liệu. Gọi thêm `GET /documents/{id}` một lần cho mỗi tài liệu được trích để lấy tên. Lý do: backend chỉ trả `document_id`.
+- **Còn hạn chế:** nguồn chỉ được nhớ tới khi tắt app; mở lại app thì câu trả lời cũ không có nguồn. Muốn sửa phải đổi backend.
+- Rời một cuộc trò chuyện thì danh sách được tải lại. Lý do: thời gian trên tờ ghi chú đã cũ.
+- Danh sách tài liệu và cuộc trò chuyện không ghi tên môn như web. Lý do: cần gọi thêm API mà màn hình cũ không gọi.
+
 ## Nút và thao tác mới được giữ lại có chủ ý
 
 Trang cũ không có các nút này. Đã rà soát so với `main` và duyệt giữ; ngoài danh sách này không thêm nút mới (quy tắc ở mục 10 `DESIGN_BRIEF.md`).
@@ -198,7 +228,7 @@ Trang cũ không có các nút này. Đã rà soát so với `main` và duyệt 
 - Đăng nhập: nút hiện/ẩn mật khẩu.
 - Tổng quan: "Mở kế hoạch học", giấy note nhiệm vụ, từng dòng việc hôm nay và "Xem thêm nhiệm vụ". Lý do: đều là cùng một hành động mở kế hoạch.
 - Môn học: 8 ô màu bìa để chọn nhanh, ô chọn màu cũ vẫn còn.
-- AI Chat: "Gửi lại câu hỏi" và "Thử lại" khi lỗi; nút về danh sách trên điện thoại.
+- AI Chat: "Gửi lại câu hỏi" (cả web và mobile) và "Thử lại" khi lỗi; nút về danh sách trên điện thoại.
 - Quiz: "Sửa và thử lại" trong hộp lỗi; ô số câu ở trang kết quả; khi làm bài có câu trước, câu tiếp, ô số câu và các nút hỏi lại trước khi nộp hoặc thoát; quiz thủ công có thêm câu, xóa câu, đổi giữa nhập từng câu và JSON.
 - Flashcards: "Xem lại câu hỏi" khi đang ôn.
 - Kế hoạch: mở hoặc gập các ngày đã qua.
