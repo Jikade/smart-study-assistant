@@ -42,32 +42,92 @@ export function shell(content, route='/', {publicPage=false}={}){
   </div>`;
 }
 
+// Tranh tĩnh cùng bố cục với cảnh 3D: hiện trong lúc tải, khi không có WebGL hoặc mở bằng ?no3d
+const HERO_ART=`<svg class="hero-fallback" viewBox="0 0 1440 800" preserveAspectRatio="xMaxYMax slice">
+        <path d="M0 640h1440v160H0z" fill="#D9B07C"/><path d="M0 640h1440v8H0zM0 700h1440v2H0z" fill="#C4965F" opacity=".6"/>
+        <path d="M1130 290 870 650h420z" fill="#FBD98B" opacity=".4"/>
+        <g><rect x="1120" y="604" width="230" height="38" rx="5" fill="#3C5A40"/><rect x="1136" y="568" width="206" height="36" rx="5" fill="#C8643B"/><rect x="1124" y="536" width="214" height="32" rx="5" fill="#E3A93C"/></g>
+        <path d="M860 634c60-34 120-28 150 0 30-28 90-34 150 0v18H860z" fill="#FBF3E2" stroke="#C8643B" stroke-width="5"/>
+        <g fill="none" stroke="#8A5A36" stroke-width="10" stroke-linecap="round"><path d="M1240 536V400l-90-110"/></g><path d="m1090 320 50-62 56 44-58 60z" fill="#A54A25"/>
+        <rect x="810" y="380" width="170" height="110" rx="12" fill="#FBF7F1" stroke="#DFD0BD" transform="rotate(-7 895 435)"/>
+      </svg>`;
+
+// Mỗi tính năng: [đồ vật minh họa trên bàn, tên, mô tả]
+const LANDING_FEATURES=[
+ [`<div class="paper desk-answer"><p class="q">Quang hợp diễn ra ở đâu?</p><p>Ở <mark>lục lạp</mark>, nơi chứa diệp lục hấp thụ ánh sáng.</p><p class="src">${icon('file')}Sinh học 11, trang 24</p></div>`,
+  'Hỏi đáp có trích dẫn','Hỏi chỗ chưa hiểu và nhận câu trả lời lấy từ tài liệu của bạn, kèm nguồn để mở ra đối chiếu.'],
+ [`<div class="paper desk-quiz"><p class="q">Pha tối diễn ra ở đâu?</p><ul><li>A. Màng thylakoid</li><li class="right">B. Chất nền stroma${icon('check')}</li><li>C. Ti thể</li></ul></div>`,
+  'Quiz từ tài liệu','Tạo câu hỏi trắc nghiệm cho cả bài, cho phần hay sai hoặc phần đến hạn ôn. Làm xong có điểm và lời giải thích.'],
+ [`<div class="desk-cards"><p class="back">Lục lạp</p><p class="front">Quang hợp diễn ra ở bào quan nào?</p></div>`,
+  'Flashcard nhắc đúng lúc','Lật thẻ rồi tự chấm mức nhớ. Thẻ khó quay lại sớm, thẻ dễ lâu hơn mới gặp lại.'],
+ [`<div class="desk-notes"><p>Thứ hai<b>Đọc chương 3</b>30 phút</p><p>Thứ ba<b>Làm quiz pha sáng</b>20 phút</p><p>Thứ tư<b>Ôn 12 thẻ</b>15 phút</p></div>`,
+  'Kế hoạch và tiến độ','Nhập ngày thi và số phút học mỗi ngày để có lịch ôn. Trang Phân tích cho biết chủ đề nào còn yếu.'],
+];
+const LANDING_STEPS=[
+ ['Tải tài liệu lên','Nhận PDF, Word và tệp văn bản. Bản scan tiếng Việt cũng đọc được.'],
+ ['Hỏi chỗ chưa hiểu','Chọn tài liệu, đặt câu hỏi rồi xem lại nguồn của câu trả lời.'],
+ ['Làm quiz, lật thẻ','Tạo câu hỏi và flashcard từ đúng phần đang học.'],
+ ['Ôn theo lịch','Mỗi ngày mở ra là thấy việc cần làm và thẻ đến hạn.'],
+];
+const LANDING_TECH=[
+ ['Đọc tài liệu','Tách chữ từ PDF và Word. Với bản scan, Tesseract nhận dạng chữ tiếng Việt.'],
+ ['Tìm đúng đoạn','PostgreSQL và pgvector tìm những đoạn gần nghĩa nhất với câu hỏi.'],
+ ['Soạn câu trả lời','Mô hình Qwen3 chạy bằng Ollama viết câu trả lời và câu hỏi quiz từ các đoạn đó.'],
+ ['Xếp lịch ôn','Lặp lại ngắt quãng: ngày gặp lại của từng thẻ thay đổi theo mức nhớ bạn chấm.'],
+ ['Học ở đâu cũng được','Trang web và ứng dụng Android dùng chung một tài khoản.'],
+];
+
 export function landing(){
+ const links='<a href="#features">Tính năng</a><a href="#workflow">Quy trình</a><a href="#tech">Công nghệ</a>';
  return `<div class="landing">
-  <header class="landing-nav">${brand()}<nav><a href="#features">Tính năng</a><a href="#workflow">Quy trình</a><a href="#tech">Công nghệ</a></nav><div class="landing-actions">${button('Đăng nhập',{variant:'ghost',attrs:'data-open-login'})}${button('Bắt đầu học',{attrs:'data-open-register'})}</div></header>
-  <section class="hero"><div class="hero-copy reveal"><span class="eyebrow pill">Học sâu hơn · nhớ lâu hơn · có dẫn chứng</span><h1>Biến tài liệu thành<br><em>hệ sinh thái học tập</em><br>của riêng bạn.</h1><p>Upload tài liệu, hỏi đáp RAG, tạo quiz thích ứng, flashcards lặp lại ngắt quãng, kế hoạch ôn tập và phân tích điểm yếu — tất cả trong một trải nghiệm duy nhất.</p><div class="hero-cta">${button('Dùng thử ngay',{iconName:'spark',attrs:'data-open-register'})}<a href="#workflow" class="text-link">Xem cách hoạt động ${icon('arrow')}</a></div><div class="trust-row"><span><b>59</b> API endpoint</span><span><b>RAG</b> grounded</span><span><b>SSA-SR</b> spaced repetition</span></div></div>
-  <div class="hero-stage reveal" data-parallax-stage>
-    <div class="stage-ring ring-one"></div><div class="stage-ring ring-two"></div>
-    <div class="buddy buddy-main" data-depth="1.6"><div class="buddy-face"><i></i><i></i><b></b></div><span class="buddy-label">AI Tutor</span></div>
-    <div class="buddy buddy-small one" data-depth="2.4"><div class="buddy-face"><i></i><i></i><b></b></div></div>
-    <div class="buddy buddy-small two" data-depth="1.2"><div class="buddy-face"><i></i><i></i><b></b></div></div>
-    <div class="float-card fc-one" data-depth="2"><span>Mastery</span><strong>82%</strong><div class="mini-progress"><i style="width:82%"></i></div></div>
-    <div class="float-card fc-two" data-depth="1.4"><span>Streak</span><strong>🔥 12 ngày</strong></div>
-    <div class="sparkle s1">✦</div><div class="sparkle s2">✦</div><div class="sparkle s3">✦</div>
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="hero-art" aria-hidden="true">${HERO_ART}</div>
+    <header class="landing-nav">${brand()}<nav aria-label="Các phần của trang">${links}</nav><div class="landing-actions">${button('Đăng nhập',{variant:'ghost',attrs:'data-open-login'})}${button('Bắt đầu học',{variant:'soft',attrs:'data-open-register'})}</div></header>
+    <div class="hero-body"><div class="hero-copy">
+      <h1 id="hero-title">Tải tài liệu lên, bắt đầu ôn ngay</h1>
+      <p>Smart Study đọc giáo trình của bạn, trả lời câu hỏi kèm trích dẫn, soạn quiz và flashcard, rồi nhắc ôn đúng lúc bạn sắp quên.</p>
+      <div class="hero-cta">${button('Bắt đầu học',{cls:'btn-lg',attrs:'data-open-register'})}<a class="btn btn-soft btn-lg" href="#workflow">Xem cách hoạt động</a></div>
+    </div></div>
+    <p class="hero-hint" aria-hidden="true">Di chuột để rọi đèn, bấm vào thẻ để lật</p>
+  </section>
+  <main>
+  <section id="features" class="land-desk"><div class="land-wrap">
+    <div class="land-head"><h2>Tính năng</h2><p>Bốn việc Smart Study làm từ chính tài liệu bạn tải lên.</p></div>
+    <div class="feats">${LANDING_FEATURES.map(([art,title,text])=>`<article class="feat"><div class="feat-art" aria-hidden="true">${art}</div><div><h3>${title}</h3><p>${text}</p></div></article>`).join('')}</div>
+    <p class="feats-more">Ngoài ra bạn có thể chia sẻ quiz và bộ thẻ với cộng đồng, xuất ra PDF hoặc Word để in, và giữ chuỗi ngày học.</p>
   </div></section>
-  <section class="marquee"><div>RAG • QUIZ ADAPTIVE • FLASHCARDS • SPACED REPETITION • ANALYTICS • COMMUNITY • EXPORT • <span>RAG • QUIZ ADAPTIVE • FLASHCARDS • SPACED REPETITION • ANALYTICS • COMMUNITY • EXPORT •</span></div></section>
-  <section id="features" class="landing-section"><div class="section-intro reveal"><span class="eyebrow">Học theo cách não bộ cần</span><h2>Mỗi tính năng là một <em>vòng lặp học tập.</em></h2></div><div class="feature-grid">
-   ${[['01','Tài liệu → tri thức','PDF, DOCX, TXT được xử lý, chia chunk cấu trúc và embedding để truy xuất có căn cứ.','peach'],['02','Quiz biết bạn yếu gì','Quiz thường, weak-topic, adaptive và due giúp luyện đúng phần cần ưu tiên.','lime'],['03','Flashcards đúng thời điểm','SSA-SR lên lịch ôn lại dựa trên phản hồi Again / Hard / Good / Easy.','lavender'],['04','Analytics thành hành động','Mastery, weak topics, recommendations và spaced study-plan chuyển dữ liệu thành bước học tiếp theo.','sky']].map(([n,t,d,c])=>`<article class="feature-card ${c} reveal" data-tilt><span>${n}</span><h3>${t}</h3><p>${d}</p><div class="feature-arrow">${icon('arrow')}</div></article>`).join('')}
-  </div></section>
-  <section id="workflow" class="story-section"><div class="story-sticky"><span class="eyebrow">Một vòng học hoàn chỉnh</span><h2>Từ file thô tới<br><em>tiến bộ đo được.</em></h2></div><div class="story-steps">${[['Upload','Đưa giáo trình vào hệ thống.'],['Ground','Chunk + embedding + retrieval bảo toàn nguồn.'],['Practice','Chat, quiz và flashcards biến đọc thụ động thành luyện tập.'],['Measure','Mastery và streak phản hồi ngược vào kế hoạch học.']].map((x,i)=>`<div class="story-step reveal"><b>0${i+1}</b><div><h3>${x[0]}</h3><p>${x[1]}</p></div></div>`).join('')}</div></section>
-  <section id="tech" class="cta-section reveal"><div class="cta-buddy"><div class="buddy buddy-static"><div class="buddy-face"><i></i><i></i><b></b></div></div></div><div><span class="eyebrow">Sẵn sàng kết nối backend</span><h2>Học thông minh không cần giao diện phức tạp.</h2><p>Frontend này map trực tiếp API FastAPI hiện tại và tự làm mới access token khi hết hạn.</p>${button('Tạo tài khoản',{attrs:'data-open-register'})}</div></section>
-  <footer>${brand()}<p>Designed for focused learning.</p><a href="https://github.com/Jikade/smart-study-assistant-backend" target="_blank">Backend repository ↗</a></footer>
+  <section id="workflow" class="land-wrap land-section">
+    <div class="land-head"><h2>Quy trình</h2><p>Từ lúc có tài liệu đến ngày thi.</p></div>
+    <ol class="ruler-steps">${LANDING_STEPS.map(([title,text])=>`<li><h3>${title}</h3><p>${text}</p></li>`).join('')}</ol>
+  </section>
+  <section id="tech" class="land-wrap land-section land-tech">
+    <div class="land-head"><h2>Công nghệ</h2><p>Những gì diễn ra phía sau khi bạn tải một tài liệu lên và đặt câu hỏi.</p></div>
+    <dl class="paper tech-card">${LANDING_TECH.map(([name,text])=>`<div><dt>${name}</dt><dd>${text}</dd></div>`).join('')}</dl>
+  </section>
+  <section class="land-desk land-cta"><div class="paper pad"><h2>Thử với một tài liệu của bạn</h2><p>Tạo tài khoản bằng email, tải giáo trình lên và đặt câu hỏi đầu tiên.</p><div class="hero-cta">${button('Tạo tài khoản',{cls:'btn-lg',attrs:'data-open-register'})}${button('Đăng nhập',{variant:'ghost',cls:'btn-lg',attrs:'data-open-login'})}</div></div></section>
+  </main>
+  <footer><div class="land-wrap">${brand()}<nav aria-label="Liên kết cuối trang">${links}<a href="https://github.com/Jikade/smart-study-assistant-backend" target="_blank" rel="noopener">Mã nguồn trên GitHub</a></nav></div></footer>
  </div>`;
 }
 
-export function authModal(mode='login'){
+function authField(name,label,attrs,{hint='',after=''}={}){
+ return `<div class="field"><label for="auth-${name}">${label}</label><div class="field-box"><input class="input" id="auth-${name}" name="${name}" required aria-describedby="auth-${name}-msg" ${attrs}>${after}</div><p class="field-msg" id="auth-${name}-msg" data-hint="${esc(hint)}">${esc(hint)}</p></div>`;
+}
+
+// Kiểm tra và báo lỗi từng ô nằm ở submitAuth() trong app.js, nên form tắt bong bóng lỗi của trình duyệt
+export function authModal(mode='login',{email=''}={}){
  const isLogin=mode==='login';
- modal({ title:isLogin?'Chào mừng bạn quay lại':'Tạo không gian học tập', body:`<form id="auth-form" class="stack-form" data-mode="${mode}">${!isLogin?`<label>Họ và tên<input class="input" name="full_name" required minlength="2" placeholder="Nguyễn Văn A"></label>`:''}<label>Email<input class="input" name="email" type="email" required placeholder="student@example.com"></label><label>Mật khẩu<input class="input" name="password" type="password" required minlength="8" placeholder="Tối thiểu 8 ký tự"></label><button class="btn btn-primary btn-block" type="submit">${isLogin?'Đăng nhập':'Tạo tài khoản'}</button><p class="form-switch">${isLogin?'Chưa có tài khoản? <a href="#" data-switch-register>Đăng ký</a>':'Đã có tài khoản? <a href="#" data-switch-login>Đăng nhập</a>'}</p></form>` });
+ const root=modal({ title:isLogin?'Đăng nhập':'Tạo tài khoản', cls:'modal-auth', body:`<form id="auth-form" class="stack-form" data-mode="${mode}" novalidate>
+   <p class="auth-lead">${isLogin?'Mở lại bàn học của bạn.':'Điền ba ô dưới đây là dùng được ngay.'}</p>
+   <div class="form-error" data-form-error role="alert" hidden></div>
+   ${isLogin?'':authField('full_name','Họ và tên','minlength="2" maxlength="150" autocomplete="name" placeholder="Nguyễn Văn A"')}
+   ${authField('email','Email',`type="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="ten@truong.edu.vn" value="${esc(email)}"`)}
+   ${authField('password','Mật khẩu',`type="password" maxlength="128" autocomplete="${isLogin?'current-password':'new-password'}" ${isLogin?'':'minlength="8"'}`,{hint:isLogin?'':'Ít nhất 8 ký tự',after:'<button type="button" class="peek" data-toggle-password aria-controls="auth-password" aria-label="Hiện mật khẩu">Hiện</button>'})}
+   <button class="btn btn-primary btn-lg btn-block" type="submit">${isLogin?'Đăng nhập':'Tạo tài khoản'}</button>
+   <p class="form-switch">${isLogin?'Chưa có tài khoản? <button type="button" data-switch-register>Đăng ký</button>':'Đã có tài khoản? <button type="button" data-switch-login>Đăng nhập</button>'}</p>
+  </form>` });
+ // Máy cảm ứng thì không tự focus, tránh bàn phím bật lên che hộp
+ if(matchMedia('(pointer: fine)').matches) [...root.querySelectorAll('.input')].find(i=>!i.value)?.focus();
 }
 
 export async function dashboard(){

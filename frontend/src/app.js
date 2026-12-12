@@ -8,6 +8,7 @@ import {
   modal,
   skeletonCards,
   esc,
+  icon,
 } from "./ui.js";
 import {
   renderRoute,
@@ -29,10 +30,12 @@ import {
   reviewDue,
   openPlan,
 } from "./views.js";
+import { startLanding } from "./landing-scene.js";
 
 const app = document.getElementById("app");
 let renderId = 0;
 let shownRoute = null;
+let stopLanding = null; // có giá trị khi đang ở Landing
 
 function currentRoute() {
   return location.hash.replace(/^#/, "") || "/";
@@ -87,19 +90,40 @@ async function render() {
   try {
     const result = await renderRoute(route);
     if (id !== renderId) return;
+    const first = shownRoute === null;
+    const left = leaveLanding();
     shownRoute = route;
     app.innerHTML = result.html;
+    const landingEl = app.querySelector(".landing");
+    if (landingEl) stopLanding = startLanding(landingEl);
+    // Landing dài hơn trang trong app: đổi qua lại thì về đầu trang
+    if (!first && left !== Boolean(landingEl))
+      window.scrollTo({ top: 0, behavior: "instant" });
+    if (landingEl) scrollToSection(route);
     bindEvents();
     hydrateVisuals();
     requestAnimationFrame(() => app.classList.remove("is-changing"));
     if (isAuthed()) updateTopbarStatus();
   } catch (e) {
     console.error(e);
+    leaveLanding();
     app.innerHTML = `<main class="fatal"><h1>Không thể tải trang</h1><p>${esc(e.message)}</p><button class="btn btn-primary" onclick="location.reload()">Thử lại</button></main>`;
     toast(e.message || "Có lỗi xảy ra", "danger");
   } finally {
     clearTimeout(waiting);
   }
+}
+
+// Dừng cảnh 3D và trả bộ nhớ GPU trước khi #app bị thay. Trả về true nếu vừa ở Landing.
+function leaveLanding() {
+  const was = Boolean(stopLanding);
+  stopLanding?.();
+  stopLanding = null;
+  return was;
+}
+
+function scrollToSection(route) {
+  if (!route.startsWith("/")) document.getElementById(route)?.scrollIntoView();
 }
 
 async function updateTopbarStatus() {
@@ -247,25 +271,40 @@ function bindEvents() {
 
   const profile = document.getElementById("profile-form");
   if (profile) profile.addEventListener("submit", saveProfile);
-  initParallax();
 }
 
 function bindModalEvents() {
   const auth = document.getElementById("auth-form");
-  if (auth) auth.addEventListener("submit", submitAuth);
+  if (auth) {
+    auth.addEventListener("submit", submitAuth);
+    auth.addEventListener("input", (e) => {
+      fieldError(auth, e.target.name, "");
+      formError(auth, "");
+    });
+  }
+  document
+    .querySelector("[data-toggle-password]")
+    ?.addEventListener("click", (e) => {
+      const input = document.getElementById("auth-password");
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      e.currentTarget.textContent = show ? "Ẩn" : "Hiện";
+      e.currentTarget.setAttribute(
+        "aria-label",
+        show ? "Ẩn mật khẩu" : "Hiện mật khẩu",
+      );
+    });
   document
     .querySelector("[data-switch-register]")
     ?.addEventListener("click", (e) => {
       e.preventDefault();
-      authModal("register");
-      bindModalEvents();
+      switchAuth("register");
     });
   document
     .querySelector("[data-switch-login]")
     ?.addEventListener("click", (e) => {
       e.preventDefault();
-      authModal("login");
-      bindModalEvents();
+      switchAuth("login");
     });
   document
     .getElementById("subject-form")
@@ -333,27 +372,114 @@ function bindModalEvents() {
     });
 }
 
+// Đổi giữa đăng nhập và đăng ký, giữ lại email đã gõ
+function switchAuth(mode) {
+  const email = document.querySelector("#auth-form [name=email]")?.value || "";
+  authModal(mode, { email });
+  bindModalEvents();
+}
+
+function fieldError(form, name, message) {
+  const input = form.elements[name];
+  const msg = document.getElementById(`auth-${name}-msg`);
+  if (!input || !msg) return;
+  if (message) input.setAttribute("aria-invalid", "true");
+  else input.removeAttribute("aria-invalid");
+  msg.classList.toggle("field-error", Boolean(message));
+  msg.innerHTML = message
+    ? `${icon("alert")}${esc(message)}`
+    : esc(msg.dataset.hint);
+}
+
+function formError(form, message) {
+  const box = form.querySelector("[data-form-error]");
+  box.hidden = !message;
+  box.innerHTML = message ? `${icon("alert")}<span>${esc(message)}</span>` : "";
+}
+
+const AUTH_MESSAGES = {
+  full_name: "Họ và tên cần ít nhất 2 ký tự",
+  email: "Email chưa đúng, ví dụ đúng: ten@truong.edu.vn",
+  password: "Mật khẩu cần ít nhất 8 ký tự",
+};
+
+// Trả về { tên ô: lỗi }; rỗng nghĩa là gửi được
+function checkAuth(mode, values) {
+  const errors = {};
+  if (mode === "register" && values.full_name.length < 2)
+    errors.full_name = values.full_name
+      ? AUTH_MESSAGES.full_name
+      : "Nhập họ và tên của bạn";
+  if (!values.email) errors.email = "Nhập email của bạn";
+  else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email))
+    errors.email = AUTH_MESSAGES.email;
+  if (!values.password) errors.password = "Nhập mật khẩu";
+  else if (mode === "register" && values.password.length < 8)
+    errors.password = AUTH_MESSAGES.password;
+  return errors;
+}
+
+// Đổi lỗi của máy chủ (tiếng Anh) thành lỗi từng ô hoặc lỗi chung bằng tiếng Việt
+function serverAuthErrors(err) {
+  if (err.status === 409)
+    return {
+      fields: {
+        email: "Email này đã có tài khoản. Hãy đăng nhập hoặc dùng email khác.",
+      },
+    };
+  if (err.status === 422 && Array.isArray(err.data?.detail)) {
+    const names = err.data.detail.map((d) => d?.loc?.at(-1));
+    const fields = Object.fromEntries(
+      names.filter((n) => AUTH_MESSAGES[n]).map((n) => [n, AUTH_MESSAGES[n]]),
+    );
+    if (Object.keys(fields).length) return { fields };
+  }
+  if (err.status === 401)
+    return { form: "Email hoặc mật khẩu không đúng. Kiểm tra lại rồi thử lần nữa." };
+  if (err.status === 403)
+    return { form: "Tài khoản này đang bị khóa hoặc chưa được kích hoạt." };
+  if (!err.status)
+    return { form: "Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại." };
+  return { form: "Máy chủ đang gặp sự cố. Thử lại sau ít phút." };
+}
+
+function showAuthErrors(form, { fields = {}, form: message = "" }) {
+  for (const name of Object.keys(AUTH_MESSAGES))
+    fieldError(form, name, fields[name] || "");
+  formError(form, message);
+  form.querySelector('[aria-invalid="true"]')?.focus();
+}
+
 async function submitAuth(e) {
   e.preventDefault();
-  const btn = e.submitter;
-  setBusy(btn, true, "Đang xác thực…");
-  const fd = new FormData(e.currentTarget);
+  const form = e.currentTarget;
+  const btn = form.querySelector('[type="submit"]');
+  if (btn.disabled) return;
+  const mode = form.dataset.mode;
+  const fd = new FormData(form);
+  const values = {
+    email: fd.get("email").trim(),
+    password: fd.get("password"),
+    full_name: (fd.get("full_name") || "").trim(),
+  };
+  const fields = checkAuth(mode, values);
+  showAuthErrors(form, { fields });
+  if (Object.keys(fields).length) return;
+  const register = mode === "register";
+  setBusy(btn, true, register ? "Đang tạo tài khoản…" : "Đang đăng nhập…");
   try {
-    const payload = { email: fd.get("email"), password: fd.get("password") };
-    if (e.currentTarget.dataset.mode === "register")
-      payload.full_name = fd.get("full_name");
-    const pair =
-      e.currentTarget.dataset.mode === "register"
-        ? await api.register(payload)
-        : await api.login(payload);
+    const { email, password, full_name } = values;
+    const pair = register
+      ? await api.register({ email, password, full_name })
+      : await api.login({ email, password });
     saveAuth(pair);
     closeModal();
-    toast("Đăng nhập thành công", "success");
-    location.hash = "#/";
-    await render();
+    toast(register ? "Đã tạo tài khoản" : "Đăng nhập thành công", "success");
+    if (currentRoute() === "/") await render();
+    else location.hash = "#/"; // hashchange sẽ gọi render()
   } catch (err) {
-    toast(err.message, "danger");
     setBusy(btn, false);
+    showAuthErrors(form, serverAuthErrors(err));
   }
 }
 
@@ -1048,27 +1174,6 @@ async function saveProfile(e) {
   }
 }
 
-function initParallax() {
-  const stage = document.querySelector("[data-parallax-stage]");
-  if (!stage || matchMedia("(pointer: coarse)").matches) return;
-  stage.addEventListener("pointermove", (e) => {
-    const r = stage.getBoundingClientRect();
-    const x = (e.clientX - r.left) / r.width - 0.5,
-      y = (e.clientY - r.top) / r.height - 0.5;
-    stage.querySelectorAll("[data-depth]").forEach((el) => {
-      const d = Number(el.dataset.depth || 1);
-      el.style.setProperty("--mx", `${x * 18 * d}px`);
-      el.style.setProperty("--my", `${y * 18 * d}px`);
-    });
-  });
-  stage.addEventListener("pointerleave", () =>
-    stage.querySelectorAll("[data-depth]").forEach((el) => {
-      el.style.setProperty("--mx", "0px");
-      el.style.setProperty("--my", "0px");
-    }),
-  );
-}
-
 let sidebarResizeTimer;
 window.addEventListener("resize", () => {
   clearTimeout(sidebarResizeTimer);
@@ -1080,7 +1185,11 @@ window.addEventListener("resize", () => {
   }, 120);
 });
 
-window.addEventListener("hashchange", render);
+window.addEventListener("hashchange", () => {
+  // Trong Landing, #features, #workflow, #tech chỉ cuộn trang; dựng lại sẽ chạy lại cảnh 3D
+  if (!stopLanding || isAuthed()) return render();
+  if (currentRoute().startsWith("/")) window.scrollTo({ top: 0 });
+});
 window.addEventListener("ssa:auth-expired", () => {
   toast("Phiên đăng nhập đã hết hạn", "warning");
   location.hash = "#/";
