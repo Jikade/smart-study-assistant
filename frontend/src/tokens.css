@@ -2,7 +2,7 @@
    Bản Flutter tương ứng: mobile_flutter/lib/core/tokens.dart. Đổi màu ở file này thì đổi cả bên kia.
    Xem nhanh: tokens-preview.html.
 
-   CHƯA nạp vào trang thật. Khi nạp phải bỏ khối :root cũ trong styles.css, vì --ink và --line trùng tên.
+   index.html nạp file này trước styles.css.
    Bản tối chỉ bật khi có thuộc tính data-theme="dark", không tự đổi theo máy người dùng. */
 
 :root {

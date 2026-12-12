@@ -114,3 +114,37 @@ cd frontend && python -m http.server 5173
 cd mobile_flutter && flutter run -d chrome
 ```
 Đăng nhập: email bất kỳ + mật khẩu ≥ 8 ký tự (ví dụ `demo@ssa.vn` / `12345678`).
+
+## 10. Các quyết định đã chốt
+
+> Mục này thắng khi có chỗ khác với các mục phía trên.
+
+### Màu, chữ, chế độ tối
+- Nguồn màu, chữ, khoảng cách: `frontend/src/tokens.css` và `mobile_flutter/lib/core/tokens.dart`.
+- Nút chính dùng `#A54A25`. `#C8643B` chỉ dùng cho hình và điểm nhấn.
+- Font: Bricolage Grotesque cho tiêu đề, Be Vietnam Pro cho nội dung. Mobile chỉ nhúng các độ đậm thật sự dùng.
+- Chế độ tối: nền nâu than `#2A211A`. Web chỉ bật khi có `data-theme="dark"`; web chưa có tính năng này, không tự thêm.
+
+### 3D
+- **Landing:** bàn học gỗ, đèn rọi theo chuột, thẻ lơ lửng lật được.
+- **Tổng quan:** một canvas duy nhất gồm hai phần:
+  - dải bàn học: giấy note nhiệm vụ hôm nay, lịch chuỗi học, chậu cây theo cấp;
+  - giá sách môn học.
+- Chỉ vẽ khi có chuyển động. `?no3d` và máy không có WebGL dùng tranh tĩnh. Tôn trọng reduced-motion.
+
+### Trang Tổng quan
+- Nút chính: chưa có tài liệu thì "Tải tài liệu lên", có rồi thì "Mở kế hoạch học".
+- Nhiệm vụ hôm nay: chỉ gọi `api.getStudyPlan` cho kế hoạch `ACTIVE` gần nhất; lỗi hoặc không có thì hiện "Chưa có nhiệm vụ hôm nay".
+- Tối đa 4 tờ note, việc chưa xong trước, `REVIEW` xếp cuối.
+- Dòng đầu tờ note:
+  - lấy tên tài liệu từ mô tả `Tài liệu: <file>` (bỏ đuôi, gạch nối thành dấu cách, có tooltip);
+  - `REVIEW` hoặc sai dạng thì ghi tên môn của kế hoạch, hoặc "Ôn tập tổng hợp".
+- `Học: Section <số>` hiển thị thành "Học: Phần <số>", chỉ khi khớp đúng mẫu.
+
+### Khung chung
+- `confirm()` thay bằng hộp xác nhận cùng phong cách.
+- Sidebar thành ngăn kéo từ 1080px trở xuống.
+- `#/developer` vẫn hoạt động nhưng không có liên kết trong sidebar.
+
+### Cách làm việc
+- Lựa chọn hiển thị nhỏ: tự quyết và ghi trong báo cáo. Chỉ hỏi khi ảnh hưởng tính năng, dữ liệu hoặc đổi lớn về nhìn.

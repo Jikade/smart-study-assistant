@@ -1,23 +1,71 @@
 export const icons = {
-  home: '<svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
-  book: '<svg viewBox="0 0 24 24"><path d="M4 5a3 3 0 0 1 3-3h5v17H7a3 3 0 0 0-3 3zM20 5a3 3 0 0 0-3-3h-5v17h5a3 3 0 0 1 3 3z"/></svg>',
-  file: '<svg viewBox="0 0 24 24"><path d="M6 2h8l4 4v16H6zM14 2v5h5"/></svg>',
-  chat: '<svg viewBox="0 0 24 24"><path d="M4 4h16v12H8l-4 4z"/></svg>',
-  quiz: '<svg viewBox="0 0 24 24"><path d="M9 6h10M9 12h10M9 18h6M4 6h.01M4 12h.01M4 18h.01"/></svg>',
-  cards: '<svg viewBox="0 0 24 24"><path d="m5 4 13-2 2 14-13 2zM4 7l-2 1 4 14 13-4"/></svg>',
-  plan: '<svg viewBox="0 0 24 24"><path d="M5 3v3M19 3v3M3 8h18v13H3zM7 12h4M7 16h7"/></svg>',
-  chart: '<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
-  spark: '<svg viewBox="0 0 24 24"><path d="m12 2 1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>',
-  globe: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg>',
-  bell: '<svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0v5l2 3H4l2-3zM10 20h4"/></svg>',
-  download: '<svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>',
-  user: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
-  menu: '<svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
-  plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
-  close: '<svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>',
-  arrow: '<svg viewBox="0 0 24 24"><path d="M5 12h14M14 7l5 5-5 5"/></svg>',
-  check: '<svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>',
-  trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M7 7l1 14h8l1-14"/></svg>',
+  home: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 11 9-7 9 7v9h-6v-6H9v6H3z"/></svg>',
+  book: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H6.5A2.5 2.5 0 0 1 4 17.5V5a1 1 0 0 1 1-1zM4 17.5A2.5 2.5 0 0 1 6.5 15H19"/></svg>',
+  file: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l5 5v13H6zM14 3v5h5M9 13h6M9 17h6"/></svg>',
+  chat: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H10l-5 4v-4H4zM8 10h8"/></svg>',
+  quiz: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 1.5 1.5L8 5M4 13l1.5 1.5L8 12M4 20l1.5 1.5L8 19M12 6h8M12 13h8M12 20h8"/></svg>',
+  cards: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="14" height="11" rx="2"/><path d="M7 5h12a2 2 0 0 1 2 2v9"/></svg>',
+  plan: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M8 3v4M16 3v4M8 15l2.5 2.5L16 13"/></svg>',
+  chart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 16v-5M12 16V6M17 16v-8"/></svg>',
+  globe: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.5-4 3-6 6.500-6s6 2 6.500 6M15.500 4.800a3.500 3.500 0 0 1 0 6.400M18 14.500c2 .8 3.200 2.600 3.500 5.500"/></svg>',
+  bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></svg>',
+  download: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-4-4 4 4 4-4M4 20h16"/></svg>',
+  user: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c.6-4.500 3.500-7 8-7s7.400 2.500 8 7"/></svg>',
+  menu: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
+  out: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h5v16h-5M4 12h11m-4-4 4 4-4 4"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+  check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.500 4.500 4.500L19 7.500"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/></svg>',
+  alert: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2.500 20h19zM12 10v4.500M12 17.200v.1"/></svg>',
+  circle: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 1-4L16 5l3 3L8 19zM14 7l3 3"/></svg>',
+  spark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2 6.500 6.500 2.500-6.500 2.500-2 6.500-2-6.500L3.500 12 10 9.500z"/></svg>',
+  close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>',
+  arrow: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>',
+  info: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><path d="M12 11v5M12 7.800v.1"/></svg>',
+};
+
+const logo = '<svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9" fill="#A54A25"/><path d="M17 11c-2.500-2-6-2.400-9-2v14c3-.4 6.500 0 9 2 2.500-2 6-2.400 9-2V9c-3-.4-6.500 0-9 2z" fill="#FBF0DC"/><path d="M17 11v14" stroke="#A54A25" stroke-width="1.600"/><path d="M20.500 8.900v8l2-1.500 2 1.500V9" fill="#E3A93C"/></svg>';
+
+export function brand() {
+  return `<a class="brand" href="#/" title="Smart Study Assistant">${logo}<span class="brand-copy">Smart Study</span></a>`;
+}
+
+// Chữ hiển thị cho các giá trị thô của backend. Cột thứ hai là icon, chỉ có ở trạng thái.
+const LABELS = {
+  READY: ['Sẵn sàng', 'check'],
+  UPLOADED: ['Đã tải lên', 'circle'],
+  PROCESSING: ['Đang xử lý', 'clock'],
+  RUNNING: ['Đang chạy', 'clock'],
+  SUCCEEDED: ['Thành công', 'check'],
+  FAILED: ['Lỗi xử lý', 'alert'],
+  ACTIVE: ['Đang dùng', 'check'],
+  ARCHIVED: ['Đã lưu trữ', 'circle'],
+  DRAFT: ['Bản nháp', 'circle'],
+  PUBLISHED: ['Đã xuất bản', 'check'],
+  HIDDEN: ['Đã ẩn', 'circle'],
+  REMOVED: ['Đã gỡ', 'alert'],
+  PENDING: ['Chưa làm', 'circle'],
+  IN_PROGRESS: ['Đang làm', 'clock'],
+  COMPLETED: ['Đã xong', 'check'],
+  SKIPPED: ['Bỏ qua', 'circle'],
+  WEAK: ['Cần ôn thêm', 'alert'],
+  DEVELOPING: ['Đang tiến bộ', 'clock'],
+  STRONG: ['Nắm vững', 'check'],
+  NOT_ENOUGH_DATA: ['Chưa đủ dữ liệu', 'circle'],
+  EASY: ['Dễ'],
+  MEDIUM: ['Vừa'],
+  HARD: ['Khó'],
+  MIXED: ['Trộn'],
+  AI: ['Tạo bằng AI'],
+  AI_V5: ['Tạo bằng AI'],
+  MANUAL: ['Tự tạo'],
+  IMPORTED: ['Nhập từ tệp'],
+  FORKED: ['Sao chép'],
+  PUBLIC: ['Công khai'],
+  UNLISTED: ['Ai có liên kết'],
+  PRIVATE: ['Riêng tư'],
 };
 
 export function icon(name, cls='') {
@@ -43,40 +91,80 @@ export function fmtBytes(bytes) {
   return `${(n/1024**i).toFixed(i ? 1 : 0)} ${units[i]}`;
 }
 
+const TOAST_ICONS = { success: 'check', danger: 'alert', warning: 'alert' };
+
 export function toast(message, type='info', timeout=3600) {
   const root = document.getElementById('toast-root');
   const el = document.createElement('div');
   el.className = `toast toast-${type}`;
-  el.innerHTML = `<div class="toast-dot"></div><div>${esc(message)}</div>`;
+  el.innerHTML = `${icon(TOAST_ICONS[type] || 'info')}<div>${esc(message)}</div>`;
   root.appendChild(el);
   requestAnimationFrame(() => el.classList.add('show'));
   setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 260); }, timeout);
 }
 
-export function modal({ title, body, actions = '', wide=false }) {
+let modalOpener = null;
+let modalOnClose = null;
+
+export function modal({ title, body, actions = '', wide=false, cls='', onClose=null }) {
   const root = document.getElementById('modal-root');
-  root.innerHTML = `<div class="modal-backdrop" data-modal-close><div class="modal ${wide?'modal-wide':''}" role="dialog" aria-modal="true" aria-label="${esc(title)}" onclick="event.stopPropagation()"><div class="modal-head"><div><span class="eyebrow">Smart Study</span><h2>${esc(title)}</h2></div><button class="icon-btn" data-modal-close>${icon('close')}</button></div><div class="modal-body">${body}</div>${actions?`<div class="modal-actions">${actions}</div>`:''}</div></div>`;
-  root.querySelectorAll('[data-modal-close]').forEach(el => el.addEventListener('click', () => root.innerHTML=''));
+  const app = document.getElementById('app');
+  if (!root.firstElementChild) modalOpener = document.activeElement;
+  modalOnClose?.();
+  modalOnClose = onClose;
+  root.innerHTML = `<div class="modal-backdrop" data-modal-close><div class="modal ${wide?'modal-wide':''} ${cls}" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1" onclick="event.stopPropagation()"><div class="modal-head"><h2 id="modal-title">${esc(title)}</h2><button type="button" class="icon-btn" data-modal-close aria-label="Đóng">${icon('close')}</button></div><div class="modal-body">${body}</div>${actions?`<div class="modal-actions">${actions}</div>`:''}</div></div>`;
+  root.querySelectorAll('[data-modal-close]').forEach(el => el.addEventListener('click', closeModal));
+  app.inert = true; // phím Tab không đi ra trang phía sau
+  root.querySelector('.modal').focus();
   requestAnimationFrame(() => root.querySelector('.modal-backdrop')?.classList.add('show'));
   return root;
 }
 
-export function closeModal() { document.getElementById('modal-root').innerHTML=''; }
+export function closeModal() {
+  const root = document.getElementById('modal-root');
+  if (!root.firstElementChild) return;
+  root.innerHTML = '';
+  document.getElementById('app').inert = false;
+  if (modalOpener?.isConnected) modalOpener.focus({ preventScroll: true });
+  modalOpener = null;
+  const done = modalOnClose;
+  modalOnClose = null;
+  done?.();
+}
+
+// Thay cho confirm() của trình duyệt: trả về Promise<boolean>
+export function confirmModal({ title, text, confirmLabel, cancelLabel='Giữ lại' }) {
+  return new Promise(resolve => {
+    let accepted = false;
+    const root = modal({
+      title,
+      cls: 'modal-confirm',
+      body: `<p class="modal-text">${esc(text)}</p>`,
+      actions: `${button(cancelLabel, {variant:'soft', attrs:'data-modal-close'})}${button(confirmLabel, {variant:'danger', attrs:'data-modal-confirm'})}`,
+      onClose: () => resolve(accepted),
+    });
+    root.querySelector('[data-modal-confirm]').addEventListener('click', () => { accepted = true; closeModal(); });
+    root.querySelector('.modal-actions [data-modal-close]').focus();
+  });
+}
 
 export function button(label, {variant='primary', iconName=null, attrs='', cls=''}={}) {
   return `<button class="btn btn-${variant} ${cls}" ${attrs}>${iconName?icon(iconName):''}<span>${esc(label)}</span></button>`;
 }
 
 export function badge(text, tone='neutral') {
-  return `<span class="badge badge-${tone}">${esc(text)}</span>`;
+  const [label, iconName] = LABELS[String(text).toUpperCase()] || [text];
+  return `<span class="badge badge-${tone}">${iconName?icon(iconName):''}${esc(label)}</span>`;
 }
 
+const EMPTY_ART = '<svg class="art" viewBox="0 0 120 84" aria-hidden="true"><path d="M8 76h104" stroke="#A08B76" stroke-width="3" stroke-linecap="round"/><path d="M60 30c-12-9-30-10-44-7v44c14-3 32-2 44 7 12-9 30-10 44-7V23c-14-3-32-2-44 7z" fill="#FBF3E2" stroke="#C8643B" stroke-width="3"/><path d="M60 30v44" stroke="#C8643B" stroke-width="3"/><path d="M78 24v22l7-5 7 5V22" fill="#E3A93C"/></svg>';
+
 export function emptyState(title, text, cta='') {
-  return `<div class="empty-state reveal"><div class="empty-planet"><span></span></div><h3>${esc(title)}</h3><p>${esc(text)}</p>${cta}</div>`;
+  return `<div class="empty-state reveal">${EMPTY_ART}<h3>${esc(title)}</h3><p>${esc(text)}</p>${cta}</div>`;
 }
 
 export function skeletonCards(n=3) {
-  return `<div class="card-grid">${Array.from({length:n},()=>`<div class="surface skeleton-card"><div class="skeleton line sm"></div><div class="skeleton line lg"></div><div class="skeleton line"></div><div class="skeleton line med"></div></div>`).join('')}</div>`;
+  return `<div class="card-grid" role="status" aria-label="Đang tải">${Array.from({length:n},()=>`<div class="surface skeleton-card"><div class="skeleton line sm"></div><div class="skeleton line lg"></div><div class="skeleton line"></div><div class="skeleton line med"></div></div>`).join('')}</div>`;
 }
 
 export function setBusy(el, busy=true, label='Đang xử lý…') {
@@ -84,9 +172,11 @@ export function setBusy(el, busy=true, label='Đang xử lý…') {
   if (busy) {
     el.dataset.original = el.innerHTML;
     el.disabled = true;
+    el.setAttribute('aria-busy', 'true');
     el.innerHTML = `<span class="mini-spinner"></span><span>${esc(label)}</span>`;
   } else {
     el.disabled = false;
+    el.removeAttribute('aria-busy');
     if (el.dataset.original) el.innerHTML = el.dataset.original;
   }
 }

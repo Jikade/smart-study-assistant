@@ -1,7 +1,14 @@
 import { api } from "./api.js";
-import { initVantaBirds, destroyVantaBirds } from "./vanta-birds.js";
 import { state, saveAuth, saveUi, logoutLocal, isAuthed } from "./state.js";
-import { toast, setBusy, closeModal, modal, esc } from "./ui.js";
+import {
+  toast,
+  setBusy,
+  closeModal,
+  confirmModal,
+  modal,
+  skeletonCards,
+  esc,
+} from "./ui.js";
 import {
   renderRoute,
   hydrateVisuals,
@@ -25,34 +32,14 @@ import {
 
 const app = document.getElementById("app");
 let renderId = 0;
-
-function bootVantaBirds() {
-  let attempts = 0;
-
-  const start = () => {
-    if (initVantaBirds()) {
-      return;
-    }
-
-    attempts += 1;
-
-    if (attempts < 20) {
-      setTimeout(start, 150);
-    }
-  };
-
-  start();
-}
-
-bootVantaBirds();
-
-window.addEventListener("beforeunload", destroyVantaBirds, { once: true });
+let shownRoute = null;
 
 function currentRoute() {
   return location.hash.replace(/^#/, "") || "/";
 }
 
-const SIDEBAR_OVERLAY_QUERY = "(max-width: 1320px)";
+// Phải khớp mốc 1080px của sidebar trong styles.css
+const SIDEBAR_OVERLAY_QUERY = "(max-width: 1080px)";
 function usesOverlaySidebar() {
   return window.matchMedia(SIDEBAR_OVERLAY_QUERY).matches;
 }
@@ -64,6 +51,14 @@ function setSidebarDrawer(open) {
     "sidebar-drawer-open",
     open && usesOverlaySidebar(),
   );
+  document
+    .querySelector("[data-sidebar-toggle]")
+    ?.setAttribute("aria-expanded", String(open));
+  if (open) document.querySelector("[data-sidebar-collapse]")?.focus();
+}
+function closeSidebarDrawer() {
+  setSidebarDrawer(false);
+  document.querySelector("[data-sidebar-toggle]")?.focus();
 }
 function setSidebarCollapsed(collapsed) {
   saveUi({ sidebarCollapsed: collapsed, sidebarOpen: false });
@@ -72,14 +67,27 @@ function setSidebarCollapsed(collapsed) {
     ?.classList.toggle("sidebar-collapsed", collapsed);
   document.querySelector(".sidebar")?.classList.remove("open");
   document.querySelector(".mobile-scrim")?.classList.remove("show");
+  const label = collapsed ? "Mở rộng thanh bên" : "Thu gọn thanh bên";
+  const btn = document.querySelector("[data-sidebar-collapse]");
+  btn?.setAttribute("aria-label", label);
+  btn?.setAttribute("title", label);
 }
 
 async function render() {
   const id = ++renderId;
+  const route = currentRoute();
   app.classList.add("is-changing");
+  // Chuyển trang mà dữ liệu về chậm thì hiện khung xương thay cho trang cũ
+  const waiting = setTimeout(() => {
+    const content = document.querySelector(".app-shell .content");
+    if (id !== renderId || !content || route === shownRoute) return;
+    content.innerHTML = skeletonCards(6);
+    app.classList.remove("is-changing");
+  }, 250);
   try {
-    const result = await renderRoute(currentRoute());
+    const result = await renderRoute(route);
     if (id !== renderId) return;
+    shownRoute = route;
     app.innerHTML = result.html;
     bindEvents();
     hydrateVisuals();
@@ -89,6 +97,8 @@ async function render() {
     console.error(e);
     app.innerHTML = `<main class="fatal"><h1>Không thể tải trang</h1><p>${esc(e.message)}</p><button class="btn btn-primary" onclick="location.reload()">Thử lại</button></main>`;
     toast(e.message || "Có lỗi xảy ra", "danger");
+  } finally {
+    clearTimeout(waiting);
   }
 }
 
@@ -98,10 +108,11 @@ async function updateTopbarStatus() {
   if (!el) return;
   try {
     const h = await api.health();
-    el.textContent = `Backend ${h.status} · DB ${h.database || "n/a"}`;
+    el.textContent = h.status === "ok" ? "Đã kết nối" : "Máy chủ đang gặp sự cố";
+    el.title = `Backend ${h.status}, DB ${h.database || "n/a"}`;
     dot?.classList.toggle("bad", h.status !== "ok");
   } catch {
-    el.textContent = "Backend không phản hồi";
+    el.textContent = "Không kết nối được máy chủ";
     dot?.classList.add("bad");
   }
   try {
@@ -123,13 +134,15 @@ function bindEvents() {
     ),
   );
   on("[data-sidebar-close]", "click", () => setSidebarDrawer(false));
-  on("[data-sidebar-collapse]", "click", () =>
+  on("[data-sidebar-collapse]", "click", () => {
+    // Trong ngăn kéo, nút này dùng để đóng
+    if (usesOverlaySidebar()) return closeSidebarDrawer();
     setSidebarCollapsed(
       !document
         .querySelector(".app-shell")
         ?.classList.contains("sidebar-collapsed"),
-    ),
-  );
+    );
+  });
   on(".sidebar .nav-link", "click", () => {
     if (usesOverlaySidebar()) setSidebarDrawer(false);
   });
@@ -377,7 +390,15 @@ async function submitSubject(e) {
 }
 async function deleteSubject(e) {
   const id = Number(e.currentTarget.dataset.deleteSubject);
-  if (!confirm("Xóa môn học này?")) return;
+  const name = e.currentTarget
+    .closest(".subject-card")
+    ?.querySelector("h3")?.textContent;
+  const ok = await confirmModal({
+    title: name ? `Xóa môn ${name}?` : "Xóa môn học này?",
+    text: "Môn học sẽ bị xóa khỏi danh sách của bạn. Không thể hoàn tác thao tác này.",
+    confirmLabel: "Xóa môn học",
+  });
+  if (!ok) return;
   try {
     await api.deleteSubject(id);
     toast("Đã xóa môn học", "success");
@@ -442,7 +463,15 @@ async function embedDoc(e) {
 }
 async function deleteDoc(e) {
   const id = Number(e.currentTarget.dataset.deleteDoc);
-  if (!confirm("Xóa tài liệu này?")) return;
+  const name = e.currentTarget
+    .closest("tr")
+    ?.querySelector(".doc-name strong")?.textContent;
+  const ok = await confirmModal({
+    title: name ? `Xóa ${name}?` : "Xóa tài liệu này?",
+    text: "Tài liệu sẽ bị xóa khỏi thư viện của bạn. Không thể hoàn tác thao tác này.",
+    confirmLabel: "Xóa tài liệu",
+  });
+  if (!ok) return;
   try {
     await api.deleteDocument(id);
     toast("Đã xóa tài liệu", "success");
@@ -1058,7 +1087,9 @@ window.addEventListener("ssa:auth-expired", () => {
   render();
 });
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") closeModal();
+  if (e.key !== "Escape") return;
+  if (document.querySelector("#modal-root .modal")) closeModal();
+  else if (document.querySelector(".mobile-scrim.show")) closeSidebarDrawer();
 });
 
 async function bootstrap() {
