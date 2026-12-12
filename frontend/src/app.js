@@ -25,6 +25,10 @@ import {
   openDocument,
   docErrorText,
   openConversation,
+  rememberCitations,
+  messageHtml,
+  pendingHtml,
+  failedHtml,
   openQuiz,
   startQuiz,
   openDeck,
@@ -224,12 +228,12 @@ function bindEvents() {
   on("[data-delete-doc]", "click", deleteDoc);
 
   on("[data-new-conversation]", "click", () =>
-    conversationModal().then(bindModalEvents),
+    conversationModal()
+      .then(bindModalEvents)
+      .catch((err) => toast(serverMessage(err), "danger")),
   );
   on("[data-conversation]", "click", (e) =>
-    openConversation(Number(e.currentTarget.dataset.conversation))
-      .then(bindModalEvents)
-      .catch((err) => toast(err.message, "danger")),
+    showConversation(Number(e.currentTarget.dataset.conversation)),
   );
 
   on("[data-generate-quiz]", "click", () =>
@@ -357,9 +361,6 @@ function bindModalEvents() {
   document
     .getElementById("attempt-form")
     ?.addEventListener("submit", submitAttempt);
-  document
-    .querySelector("[data-chat-form]")
-    ?.addEventListener("submit", submitChat);
   // Chỉ gắn nút trong hộp thoại: nút cùng tên ở bảng đã được bindEvents gắn, gắn nữa sẽ gửi hai lần
   document
     .querySelectorAll("#modal-root [data-process-doc]")
@@ -696,61 +697,156 @@ async function deleteDoc(e) {
 
 async function submitConversation(e) {
   e.preventDefault();
+  const form = e.currentTarget;
   const btn = e.submitter;
-  setBusy(btn, true);
-  const fd = new FormData(e.currentTarget);
-  const ids = [
-    ...e.currentTarget.querySelector("[name=document_ids]").selectedOptions,
-  ].map((x) => Number(x.value));
+  const fd = new FormData(form);
+  setBusy(btn, true, "Đang tạo…");
+  formError(form, "");
   try {
     const c = await api.createConversation({
-      title: fd.get("title") || null,
+      title: fd.get("title").trim() || null,
       subject_id: fd.get("subject_id") ? Number(fd.get("subject_id")) : null,
-      document_ids: ids,
+      document_ids: fd.getAll("document_ids").map(Number),
     });
     closeModal();
     toast("Đã tạo cuộc trò chuyện", "success");
-    location.hash = "#/chat";
+    history.replaceState(null, "", "#/chat");
     await render();
-    openConversation(c.id).then(bindModalEvents);
+    showConversation(c.id);
   } catch (err) {
-    toast(err.message, "danger");
     setBusy(btn, false);
+    formError(
+      form,
+      serverMessage(err, {
+        400: "Có tài liệu không còn dùng được. Đóng hộp này rồi mở lại để chọn lại.",
+        404: "Môn học này không còn nữa. Đóng hộp này rồi mở lại để chọn lại.",
+      }),
+    );
   }
 }
-async function submitChat(e) {
+
+// Các câu hỏi đang chờ AI, theo id cuộc trò chuyện: { question, startedAt }.
+// Nhờ vậy rời đi rồi quay lại vẫn thấy câu hỏi đang được trả lời.
+const asking = new Map();
+
+async function showConversation(id) {
+  await openConversation(id);
+  const panel = document.getElementById("chat-panel");
+  if (!panel || Number(panel.dataset.openId) !== id) return;
+  const form = panel.querySelector("[data-chat-form]");
+  form?.addEventListener("submit", submitChat);
+  panel
+    .querySelector("[data-chat-reload]")
+    ?.addEventListener("click", () => showConversation(id));
+  const back = panel.querySelector("[data-chat-back]");
+  back.addEventListener("click", () => {
+    panel.closest(".chat-layout").classList.remove("is-open");
+    document.querySelector(`[data-conversation="${id}"]`)?.focus();
+  });
+  if (form && asking.has(id)) showPending(id);
+  // Điện thoại không tự bật bàn phím, chỉ đưa focus vào khung vừa mở
+  if (matchMedia("(pointer: fine)").matches && form) form.question.focus();
+  else back.focus();
+}
+
+const chatForm = (id) => document.querySelector(`[data-chat-form="${id}"]`);
+const chatMessages = (id) =>
+  chatForm(id)?.parentElement.querySelector("[data-chat-messages]");
+
+function showPending(id) {
+  const list = chatMessages(id);
+  list.querySelector(".chat-empty")?.remove();
+  list.insertAdjacentHTML(
+    "beforeend",
+    messageHtml({ role: "USER", content: asking.get(id).question }) +
+      pendingHtml(),
+  );
+  list.scrollTo(0, 999999);
+  setBusy(chatForm(id).querySelector("[type=submit]"), true, "Đang hỏi…");
+  updateWait(id);
+}
+
+// AI chạy trên máy chủ có thể mất cả phút: đếm giây để người dùng biết trang không treo
+function updateWait(id) {
+  const pending = chatMessages(id)?.querySelector(".pending");
+  if (!pending) return;
+  const seconds = Math.floor((Date.now() - asking.get(id).startedAt) / 1000);
+  if (seconds >= 5)
+    pending.querySelector("[data-wait-time]").textContent = `${seconds} giây`;
+  if (seconds === 20)
+    pending.querySelector("[data-wait]").textContent =
+      "AI vẫn đang soạn, câu dài có thể mất hơn một phút. Bạn có thể xem trang khác rồi quay lại.";
+}
+
+function submitChat(e) {
   e.preventDefault();
-  const btn = e.submitter;
   const form = e.currentTarget;
   const id = Number(form.dataset.chatForm);
-  const fd = new FormData(form);
-  const q = String(fd.get("question") || "").trim();
-  if (!q) return;
-  setBusy(btn, true, "Đang hỏi…");
-  const messages = document.querySelector("[data-chat-messages]");
-  messages?.insertAdjacentHTML(
-    "beforeend",
-    `<div class="message user"><div class="message-role">Bạn</div><div class="bubble">${esc(q)}</div></div><div class="message assistant pending"><div class="message-role">AI</div><div class="bubble"><span class="typing"><i></i><i></i><i></i></span></div></div>`,
-  );
-  form.querySelector("textarea").value = "";
+  const question = form.question.value.trim();
+  if (!question || asking.has(id)) return;
+  form.question.value = "";
+  askQuestion(id, question, Number(form.top_k.value || 5));
+}
+
+async function askQuestion(id, question, topK) {
+  asking.set(id, { question, startedAt: Date.now() });
+  showPending(id);
+  const timer = setInterval(() => updateWait(id), 1000);
+  let html;
+  let failed = false;
   try {
     const r = await api.ask(id, {
-      question: q,
+      question,
       input_mode: "TEXT",
-      top_k: Number(fd.get("top_k") || 5),
+      top_k: topK,
     });
-    document.querySelector(".message.pending")?.remove();
-    messages?.insertAdjacentHTML(
-      "beforeend",
-      `<div class="message assistant"><div class="message-role">AI</div><div class="bubble">${esc(r.answer)}</div>${r.model_name ? `<small>${esc(r.model_name)}</small>` : ""}${r.citations?.length ? `<div class="citation-list">${r.citations.map((c) => `<details><summary>Chunk #${c.chunk_id} · score ${c.similarity_score == null ? "—" : Number(c.similarity_score).toFixed(3)}</summary><p>${esc(c.excerpt)}</p></details>`).join("")}</div>` : ""}</div>`,
-    );
-    messages?.scrollTo(0, 999999);
+    await rememberCitations(r.assistant_message_id, r.citations);
+    html = messageHtml({
+      id: r.assistant_message_id,
+      role: "ASSISTANT",
+      content: r.answer,
+      model_name: r.model_name,
+      created_at: new Date().toISOString(),
+    });
   } catch (err) {
-    document.querySelector(".message.pending")?.remove();
-    toast(err.message, "danger");
-  } finally {
-    setBusy(btn, false);
+    failed = true;
+    html = failedHtml(
+      err.status === 404
+        ? "Cuộc trò chuyện này không còn nữa. Tải lại trang để cập nhật danh sách."
+        : err.status === 422
+          ? "Câu hỏi chưa gửi được. Kiểm tra số đoạn AI đọc, từ 1 đến 20."
+          : // AI quá giờ cũng về trình duyệt như lỗi mạng, nên không khẳng định là mất mạng
+            "Chưa nhận được câu trả lời. Máy chủ AI có thể đang bận hoặc mất kết nối.",
+    );
   }
+  clearInterval(timer);
+  asking.delete(id);
+
+  const list = chatMessages(id);
+  if (!list) {
+    if (failed) toast("Một câu hỏi trong AI Chat chưa được trả lời", "danger");
+    else toast("AI đã trả lời câu hỏi của bạn", "success");
+    // Đang mở lại đúng cuộc này và chưa tải xong tin nhắn
+    if (document.getElementById("chat-panel")?.dataset.openId === String(id))
+      showConversation(id);
+    return;
+  }
+  const pending = list.querySelector(".pending");
+  const asked = pending.previousElementSibling;
+  pending.insertAdjacentHTML("afterend", html);
+  pending.remove();
+  setBusy(chatForm(id).querySelector("[type=submit]"), false);
+  if (failed) {
+    const error = asked.nextElementSibling;
+    error.querySelector("[data-chat-retry]").addEventListener("click", () => {
+      if (asking.has(id)) return;
+      asked.remove();
+      error.remove();
+      askQuestion(id, question, Number(chatForm(id).top_k.value || 5));
+    });
+  }
+  // Đưa câu hỏi lên đầu khung để đọc câu trả lời từ dòng đầu
+  list.scrollTo({ top: asked.offsetTop - 16, behavior: "smooth" });
 }
 
 function openManualQuizModal() {

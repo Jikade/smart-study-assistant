@@ -340,7 +340,20 @@ function docRow(d,byId){
     <td role="cell"><div class="table-actions">${process}<button class="icon-btn" title="Xem chi tiết" aria-label="Xem chi tiết ${name}" data-doc-id="${d.id}">${icon('arrow')}</button><button class="icon-btn danger" data-delete-doc="${d.id}" title="Xóa tài liệu" aria-label="Xóa ${name}">${icon('trash')}</button></div></td></tr>`;
 }
 
-export async function chatView(){ const convos=await api.listConversations(50); return `${pageHeader('AI Chat','Hỏi từ chính tài liệu của bạn.','Câu trả lời RAG đi kèm citations để bạn truy về chunk nguồn.',button('Cuộc trò chuyện mới',{iconName:'plus',attrs:'data-new-conversation'}))}<div class="chat-layout"><aside class="surface conversation-list reveal"><h3>Cuộc trò chuyện</h3>${convos.length?convos.map(c=>`<button class="conversation-item" data-conversation="${c.id}"><span>${icon('chat')}</span><div><strong>${esc(c.title||`Conversation #${c.id}`)}</strong><small>${fmtDate(c.updated_at,true)}</small></div></button>`).join(''):'<p class="muted">Chưa có cuộc trò chuyện.</p>'}</aside><section class="surface chat-panel reveal" id="chat-panel">${emptyState('Chọn một cuộc trò chuyện','Hoặc tạo mới để bắt đầu hỏi tài liệu.')}</section></div>`; }
+/* ── AI Chat: bên trái là các tờ ghi chú, bên phải là trang vở. Điện thoại chỉ hiện một trong hai (class is-open) ── */
+const convoTitle=c=>c?.title?.trim()||'Cuộc trò chuyện chưa đặt tên';
+let chatList=[]; // các hội thoại đang hiện, để openConversation lấy tên và môn
+
+export async function chatView(){
+  // Tên môn chỉ là thông tin phụ: không tải được thì danh sách hội thoại vẫn hiện
+  const [convos,subjects]=await Promise.all([api.listConversations(50),getSubjects().catch(()=>[])]);
+  const names=new Map(subjects.map(s=>[s.id,s.name]));
+  chatList=convos.map(c=>({...c,subject:names.get(c.subject_id)||''}));
+  const create=button('Cuộc trò chuyện mới',{iconName:'plus',attrs:'data-new-conversation'});
+  const head=pageHeader('','AI Chat','Hỏi về bài học, AI trả lời từ tài liệu của bạn và ghi rõ nguồn.',convos.length?create:'');
+  if(!convos.length) return `${head}<div class="paper-empty">${emptyState('Chưa có cuộc trò chuyện nào','Tạo một cuộc trò chuyện, chọn tài liệu cần hỏi rồi đặt câu hỏi đầu tiên.',create)}</div>`;
+  return `${head}<div class="chat-layout"><nav class="conversation-list" aria-label="Các cuộc trò chuyện">${chatList.map(c=>`<button class="conversation-item" data-conversation="${c.id}" style="--c:var(${NOTE_PAPERS[c.id%NOTE_PAPERS.length]})"><strong>${esc(convoTitle(c))}</strong>${c.subject?`<span>${esc(c.subject)}</span>`:''}<small>${fmtDate(c.updated_at,true)}</small></button>`).join('')}</nav><section class="chat-panel" id="chat-panel" aria-label="Nội dung trò chuyện">${emptyState('Chọn một cuộc trò chuyện','Bấm vào một tờ ghi chú bên trái để đọc lại hoặc hỏi tiếp.')}</section></div>`;
+}
 
 export async function quizzesView(){ const items=await api.listQuizzes({limit:100}); return `${pageHeader('Quiz','Luyện tập có chủ đích.','Tạo thủ công hoặc dùng AI: normal, weak-topic, adaptive và due.',`<div class="button-cluster">${button('Tạo AI quiz',{iconName:'spark',attrs:'data-generate-quiz'})}${button('Tạo thủ công',{variant:'soft',attrs:'data-create-quiz'})}</div>`)}${items.length?`<div class="card-grid">${items.map(q=>`<article class="surface quiz-card reveal" data-tilt><div class="quiz-top"><span class="quiz-index">${String(q.id).padStart(2,'0')}</span>${badge(q.status,statusTone(q.status))}</div><h3>${esc(q.title)}</h3><p>${esc(q.description||`${q.question_count} câu hỏi`)}</p><div class="meta-row"><span>${esc(q.difficulty)}</span><span>${q.duration_minutes?`${q.duration_minutes} phút`:'Không giới hạn'}</span><span>${esc(q.generation_mode)}</span></div><div class="card-actions">${button('Mở quiz',{variant:'soft',attrs:`data-quiz-id="${q.id}"`})}${q.status!=='PUBLISHED'?button('Publish',{variant:'ghost',attrs:`data-publish-quiz="${q.id}"`}):''}</div></article>`).join('')}</div>`:emptyState('Chưa có quiz','Tạo quiz đầu tiên từ tài liệu của bạn.')}`; }
 
@@ -464,7 +477,66 @@ export async function openDocument(id){
   root.querySelector('#modal-title').innerHTML=softName(doc.original_name);
 }
 
-export async function openConversation(id){ const panel=document.getElementById('chat-panel'); if(!panel)return; const msgs=await api.messages(id); panel.innerHTML=`<div class="chat-messages" data-chat-messages>${msgs.map(m=>`<div class="message ${m.role.toLowerCase()}"><div class="message-role">${m.role==='ASSISTANT'?'AI':'Bạn'}</div><div class="bubble">${esc(m.content)}</div><small>${m.model_name?esc(m.model_name)+' · ':''}${fmtDate(m.created_at,true)}</small></div>`).join('')}</div><form class="chat-composer" data-chat-form="${id}"><textarea name="question" class="input" rows="2" required placeholder="Hỏi về tài liệu trong cuộc trò chuyện…"></textarea><input type="number" name="top_k" min="1" max="20" value="5" title="Top K"><button class="btn btn-primary" type="submit">Gửi ${icon('arrow')}</button></form>`; panel.querySelector('[data-chat-messages]')?.scrollTo(0,999999); }
+// Backend chỉ trả nguồn ngay sau khi hỏi, không trả lại khi tải tin nhắn cũ,
+// nên giữ nguồn theo id tin nhắn cho tới khi tải lại trang.
+const citationsByMessage=new Map(), docNames=new Map();
+export async function rememberCitations(messageId,citations=[]){
+  citationsByMessage.set(messageId,citations);
+  const missing=[...new Set(citations.map(c=>c.document_id))].filter(id=>!docNames.has(id));
+  await Promise.all(missing.map(id=>api.getDocument(id).then(d=>docNames.set(id,d.original_name)).catch(()=>{})));
+}
+
+// Gộp các đoạn cùng tài liệu vào một dòng; bấm vào tên tài liệu để đọc đoạn trích
+function citationsHtml(citations=[]){
+  if(!citations.length) return '';
+  const byDoc=new Map();
+  for(const c of citations) byDoc.set(c.document_id,[...(byDoc.get(c.document_id)||[]),c]);
+  return `<div class="citation-list"><b>Nguồn</b>${[...byDoc].map(([id,list])=>`<details><summary>${icon('file')}<span>${softName(docNames.get(id)||'Tài liệu không lấy được tên')}</span><small>${list.length} đoạn</small></summary>${list.map(c=>`<blockquote><b>Đoạn ${c.rank_order}</b><p>${esc(c.excerpt)}${c.excerpt.length>=400?'…':''}</p></blockquote>`).join('')}</details>`).join('')}</div>`;
+}
+
+// AI hay trả lời bằng vài ký hiệu Markdown. Nội dung được esc() trước rồi mới đổi sang thẻ HTML.
+function answerHtml(text){
+  return esc(text)
+    .replace(/\[SOURCE (\d+)\]/gi,'[Đoạn $1]')
+    .replace(/^#{1,6} +(.+)$/gm,'<strong>$1</strong>')
+    .replace(/\*\*(?=\S)(.+?)\*\*/g,'<strong>$1</strong>')
+    .replace(/^( *)[*-] +/gm,'$1• ');
+}
+
+export function messageHtml(m){
+  const ai=String(m.role).toUpperCase()==='ASSISTANT';
+  return `<div class="message ${ai?'assistant':'user'}"><div class="message-role">${ai?'Trợ lý AI':'Bạn'}</div><div class="bubble">${ai?answerHtml(m.content):esc(m.content)}</div>${ai?citationsHtml(citationsByMessage.get(m.id)):''}${m.created_at?`<small ${m.model_name?`title="Mô hình: ${esc(m.model_name)}"`:''}>${fmtDate(m.created_at,true)}</small>`:''}</div>`;
+}
+export const pendingHtml=()=>`<div class="message assistant pending"><div class="message-role">Trợ lý AI</div><div class="bubble"><span class="typing" aria-hidden="true"><i></i><i></i><i></i></span><span data-wait>Đang tìm trong tài liệu và soạn câu trả lời…</span> <span data-wait-time aria-hidden="true"></span></div></div>`;
+export const failedHtml=message=>`<div class="message assistant failed"><div class="message-role">Trợ lý AI</div><div class="chat-error" role="alert">${icon('alert')}<p>${esc(message)}</p><button class="btn btn-soft btn-sm" type="button" data-chat-retry>Gửi lại câu hỏi</button></div></div>`;
+
+const chatHead=id=>{
+  const c=chatList.find(x=>x.id===id);
+  return `<header class="chat-head"><button class="icon-btn" type="button" data-chat-back title="Về danh sách" aria-label="Về danh sách trò chuyện">${icon('arrow')}</button><div><h2>${esc(convoTitle(c))}</h2>${c?.subject?`<p>${esc(c.subject)}</p>`:''}</div></header>`;
+};
+
+export async function openConversation(id){
+  const panel=document.getElementById('chat-panel');
+  if(!panel) return;
+  panel.dataset.openId=id;
+  panel.closest('.chat-layout').classList.add('is-open');
+  document.querySelectorAll('[data-conversation]').forEach(b=>Number(b.dataset.conversation)===id?b.setAttribute('aria-current','true'):b.removeAttribute('aria-current'));
+  panel.innerHTML=`${chatHead(id)}<div class="chat-loading" role="status" aria-label="Đang tải tin nhắn"><div class="skeleton line med"></div><div class="skeleton line"></div><div class="skeleton line lg"></div><div class="skeleton line med"></div></div>`;
+  let body;
+  try{
+    // Câu hỏi và câu trả lời được lưu cùng một thời điểm, nên xếp theo id để không bị đảo thứ tự
+    const msgs=(await api.messages(id)).sort((a,b)=>a.id-b.id);
+    body=`<div class="chat-messages" data-chat-messages role="log" aria-label="Tin nhắn" tabindex="0">${msgs.map(messageHtml).join('')||`<div class="chat-empty">${emptyState('Đặt câu hỏi đầu tiên','Ví dụ: “Tóm tắt ý chính của chương 1” hoặc “Nguyên nhân của sự kiện này là gì?”')}</div>`}</div>
+      <form class="chat-composer" data-chat-form="${id}"><textarea name="question" class="input" rows="1" required aria-label="Câu hỏi" placeholder="Hỏi về tài liệu của bạn"></textarea><button class="btn btn-primary" type="submit">Gửi</button><label class="top-k">Số đoạn AI đọc mỗi câu<input class="input" type="number" name="top_k" min="1" max="20" value="5"></label></form>`;
+  }catch(err){
+    console.warn('Không tải được tin nhắn.',err);
+    body=`<div class="chat-load-error">${emptyState('Không tải được tin nhắn','Kiểm tra kết nối rồi thử lại. Nội dung trò chuyện của bạn vẫn được giữ.','<button class="btn btn-soft" type="button" data-chat-reload>Thử lại</button>')}</div>`;
+  }
+  if(!panel.isConnected||Number(panel.dataset.openId)!==id) return; // đã mở cuộc khác trong lúc chờ
+  panel.innerHTML=chatHead(id)+body;
+  revealElements(panel);
+  panel.querySelector('[data-chat-messages]')?.scrollTo(0,999999);
+}
 
 export async function openQuiz(id){ const quiz=await api.getQuiz(id); modal({title:quiz.title,wide:true,body:`<div class="detail-meta">${badge(quiz.status,statusTone(quiz.status))}${badge(quiz.difficulty,'neutral')}<span>${quiz.question_count} câu</span><span>${quiz.duration_minutes?quiz.duration_minutes+' phút':'Không giới hạn'}</span></div><div class="question-preview">${(quiz.questions||[]).map((q,i)=>`<article><span class="q-num">${i+1}</span><div><h4>${esc(q.question_text)}</h4><div class="option-preview">${(q.options||[]).map(o=>`<span>${o.option_key}. ${esc(o.option_text)}</span>`).join('')}</div></div></article>`).join('')}</div>`,actions:`${button('Bắt đầu làm',{attrs:`data-start-quiz="${id}"`})}${quiz.status!=='PUBLISHED'?button('Publish',{variant:'soft',attrs:`data-publish-quiz="${id}"`}):''}`}); }
 
@@ -513,7 +585,25 @@ export async function uploadModal(){
     root.querySelector('[data-file-note]').textContent=file?`${fmtBytes(file.size)}. Bấm để chọn tệp khác`:'PDF, DOCX, TXT hoặc MD';
   });
 }
-export async function conversationModal(){ const docs=await api.listDocuments({limit:100,offset:0}); modal({title:'Cuộc trò chuyện mới',body:`<form id="conversation-form" class="stack-form"><label>Tiêu đề<input class="input" name="title" placeholder="Ôn tập chương 1"></label><label>Môn học${await subjectSelect()}</label><label>Tài liệu liên quan<select class="input" name="document_ids" multiple size="6">${docs.items.map(d=>`<option value="${d.id}">${esc(d.original_name)}</option>`).join('')}</select><small>Giữ Ctrl/Cmd để chọn nhiều file.</small></label><button class="btn btn-primary" type="submit">Tạo cuộc trò chuyện</button></form>`}); }
+export async function conversationModal(){
+  const [docs,subjectHtml]=await Promise.all([api.listDocuments({limit:100,offset:0}).then(r=>r.items,()=>null),subjectSelect()]);
+  const picker=docs===null?'<p class="muted">Không tải được danh sách tài liệu. Bạn vẫn tạo được cuộc trò chuyện theo môn.</p>'
+    :docs.length?`<div class="doc-pick">${docs.map(d=>`<label><input type="checkbox" name="document_ids" value="${d.id}"><span>${softName(d.original_name)}</span>${String(d.status).toUpperCase()==='READY'?'':badge(d.status,statusTone(d.status))}</label>`).join('')}</div>`
+    :'<p class="muted">Bạn chưa có tài liệu nào. Hãy tải tài liệu lên trước để AI có nội dung trả lời.</p>';
+  const root=modal({title:'Cuộc trò chuyện mới',body:`<form id="conversation-form" class="stack-form" novalidate>
+    <label>Tên cuộc trò chuyện<input class="input" name="title" maxlength="300" placeholder="Ví dụ: Ôn tập chương 1"></label>
+    <label>Môn học${subjectHtml}</label>
+    <fieldset class="field"><legend>Tài liệu để hỏi</legend>${picker}<p class="field-msg" data-scope role="status"></p></fieldset>
+    <p class="form-error" data-form-error role="alert" hidden></p>
+    <button class="btn btn-primary btn-block" type="submit">Tạo cuộc trò chuyện</button></form>`});
+  // Nói rõ AI sẽ tìm ở đâu, đúng theo cách backend chọn nguồn
+  const form=root.querySelector('#conversation-form'), scope=root.querySelector('[data-scope]');
+  const sync=()=>{
+    const n=form.querySelectorAll('[name=document_ids]:checked').length, subject=form.elements.subject_id;
+    scope.textContent=n?`AI chỉ tìm trong ${n} tài liệu đã chọn.`:subject.value?`Chưa chọn tài liệu: AI tìm trong mọi tài liệu của môn ${subject.selectedOptions[0].text}.`:'Chưa chọn tài liệu: AI tìm trong toàn bộ tài liệu của bạn.';
+  };
+  form.addEventListener('input',sync); sync();
+}
 async function readyDocumentMultiSelect(name='document_ids'){
   const result=await api.listDocuments({limit:100,offset:0});
   const documents=(result?.items||[]).filter(doc=>String(doc.status||'').toUpperCase()==='READY');

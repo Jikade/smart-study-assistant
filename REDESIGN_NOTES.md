@@ -38,7 +38,7 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 - Màu mặc định của môn đổi từ `#b8ff5a` sang `#C8643B`. Môn đang lưu `#b8ff5a` cũng hiện `#C8643B`. Lý do: form cũ tự điền màu đó nên coi như chưa chọn. **Có chủ ý:** mở sửa rồi lưu một môn như vậy sẽ ghi `#C8643B` vào dữ liệu, dù người dùng không đổi màu. Lý do: lưu đúng màu đang thấy trong form.
 - `npm run check` kiểm tra thêm `scene-kit.js`, `landing-scene.js`, `dashboard-scene.js`. Lý do: đây là các file JS mới.
 
-## Môn học (chưa commit)
+## Môn học (commit `f75ffed`)
 
 - Tên và mô tả được cắt khoảng trắng hai đầu; tên trống hoặc chỉ có dấu cách bị chặn ở client; ô tên giới hạn 150 ký tự. Lý do: khớp giới hạn của backend.
 - Trùng tên (409) báo ngay dưới ô tên, các lỗi khác hiện trong form bằng tiếng Việt. Lý do: trước đây là toast tiếng Anh.
@@ -46,7 +46,7 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 - Xóa một môn đã bị xóa từ trước (404) thì báo và tải lại danh sách. Lý do: danh sách đang xem đã cũ.
 - Nút "Mở" đổi chữ thành "Xem phân tích", hành vi giữ nguyên. Lý do: nút này vẫn luôn dẫn tới trang Phân tích.
 
-## Tài liệu (chưa commit)
+## Tài liệu (commit `f75ffed`, `7974234`)
 
 - Sửa lỗi gửi yêu cầu xử lý hai lần: mở chi tiết rồi bấm Xử lý ở bảng từng gửi hai yêu cầu. Lý do: `bindModalEvents` gắn sự kiện cả vào nút ngoài hộp thoại; giờ chỉ gắn trong `#modal-root`.
 - Sửa lỗi dễ tải trùng: tải lên được nhưng xử lý hỏng (422) thì form đóng lại, báo đã lưu tệp và tải lại danh sách. Lý do: backend đã lưu tệp, trước đây form vẫn mở như thể chưa tải được.
@@ -57,6 +57,20 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 - Gọi thêm `api.listSubjects` để hiện tên môn ở từng tài liệu thay cho kiểu MIME; gọi lỗi thì danh sách vẫn hiện, chỗ tên môn ghi "—" kèm tooltip "Không tải được danh sách môn". Lý do: tên môn có ích hơn với người học, và không được báo nhầm là chưa gắn môn.
 - Lỗi kỹ thuật của backend được đổi sang tiếng Việt bằng `docErrorText()` trong `views.js`. Câu lỗi lạ hiện thành câu chung. Lý do: người học không hiểu lỗi Tesseract hay Ollama; lỗi gốc vẫn xem được trong phản hồi API.
 - Không tải được đoạn trích thì báo lỗi, không ghi là tài liệu chưa có đoạn trích. Lý do: hai trường hợp này khác nhau.
+
+## AI Chat (chưa commit)
+
+- Sửa lỗi gửi câu hỏi hai lần: đang mở một cuộc trò chuyện mà mở hộp "Cuộc trò chuyện mới" rồi đóng lại thì câu hỏi sau đó bị gửi hai lần. Lý do: `bindModalEvents` gắn thêm sự kiện vào form chat; giờ chỉ `showConversation()` trong `app.js` gắn.
+- Sửa lỗi lẫn cuộc trò chuyện: bấm nhanh sang cuộc khác thì tin nhắn của cuộc mở trước không còn ghi đè. Lý do: trước đây phản hồi nào về sau thì hiện.
+- Tin nhắn cũ được xếp theo `id` trước khi hiện. Lý do: backend xếp theo `created_at`, mà câu hỏi và câu trả lời lưu cùng lúc nên có thể đảo thứ tự.
+- Câu hỏi đang chờ được nhớ theo từng cuộc trò chuyện; rời đi rồi quay lại vẫn thấy. Trả lời xong khi đang ở chỗ khác thì có thông báo nhanh. Lý do: AI có thể mất cả phút.
+- Hỏi hỏng thì câu hỏi ở lại kèm lý do và nút "Gửi lại câu hỏi". Lý do: backend không lưu câu hỏi khi trả lời lỗi, trước đây người dùng phải gõ lại.
+- Nguồn được nhớ theo tin nhắn cho tới khi tải lại trang. Lý do: backend chỉ trả nguồn ngay sau khi hỏi, API tin nhắn cũ không có; trước đây mở lại cuộc trò chuyện là mất nguồn. **Còn hạn chế:** tải lại trang thì câu trả lời cũ không có nguồn, muốn sửa phải đổi backend.
+- Gọi thêm `api.getDocument`, một lần cho mỗi tài liệu được trích. Lý do: nguồn chỉ có `document_id`, cần tên tài liệu. Các đoạn cùng tài liệu được gộp; mã đoạn và điểm tương đồng không hiện nữa.
+- Gọi thêm `api.listSubjects` khi mở trang để ghi tên môn lên tờ ghi chú. Gọi lỗi thì chỉ thiếu tên môn.
+- Câu trả lời đổi `**đậm**`, tiêu đề `#`, gạch đầu dòng và `[SOURCE n]` thành chữ dễ đọc, sau khi đã `esc()`. Lý do: AI hay trả về ký hiệu Markdown.
+- Hộp tạo cuộc trò chuyện chọn tài liệu bằng ô đánh dấu thay cho `<select multiple>`, vẫn là `name="document_ids"` và dữ liệu gửi đi như cũ. Lý do: không phải giữ Ctrl, dùng được trên điện thoại.
+- Không tải được danh sách tài liệu thì hộp tạo vẫn mở, vẫn tạo được theo môn. Lý do: trước đây bấm nút mà không có gì xảy ra.
 
 ## Các test script trong `frontend/scripts`
 
