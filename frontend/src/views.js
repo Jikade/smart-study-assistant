@@ -453,14 +453,11 @@ export async function analyticsView(){
     ? Number(savedSid)
     : subjects[0]?.id;
 
-  if(!sid) return `${pageHeader(
-    'Analytics',
-    'Đọc dữ liệu học tập.',
-    'Mastery, weak topics và recommendations giúp quyết định học gì tiếp theo.'
-  )}${emptyState(
-    'Cần ít nhất một môn học',
-    'Tạo môn học và luyện quiz để analytics có dữ liệu.'
-  )}`;
+  if(!sid) return `${pageHeader('','Phân tích','Xem phần nào đã vững, phần nào cần ôn, tính từ các câu quiz bạn đã trả lời.')}<div class="paper-empty">${emptyState(
+    'Chưa có môn học nào',
+    'Tạo môn học, tải tài liệu lên rồi làm quiz. Kết quả từng chủ đề sẽ hiện ở đây.',
+    button('Tạo môn học',{iconName:'plus',attrs:'data-create-subject'})
+  )}</div>`;
 
   saveUi({selectedSubjectId:sid});
 
@@ -476,35 +473,95 @@ export async function analyticsView(){
   if(masteryResult.status!=='fulfilled') throw masteryResult.reason;
 
   const mastery=masteryResult.value;
-  const weak=weakResult.status==='fulfilled'
-    ? weakResult.value
-    : {count:0,topics:[]};
-  const recs=recsResult.status==='fulfilled'
-    ? recsResult.value
-    : {strategy:'Unavailable',recommendations:[]};
-  const plan=planResult.status==='fulfilled'
-    ? planResult.value
-    : {algorithm:'Unavailable',days:[]};
+  const header=`${pageHeader('','Phân tích','Xem phần nào đã vững, phần nào cần ôn, tính từ các câu quiz bạn đã trả lời.',
+    `<label class="subject-switch"><span>Môn học</span><select class="input" data-analytics-subject>${subjects.map(s=>`<option value="${s.id}" ${s.id===sid?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label>`)}`;
 
-  const warnings=[
-    weakResult.status==='rejected'?'weak topics':null,
-    recsResult.status==='rejected'?'recommendations':null,
-    planResult.status==='rejected'?'study plan':null,
-  ].filter(Boolean);
+  // Chủ đề lấy từ các phần của tài liệu READY, nên chưa có tài liệu thì chưa có gì để đo
+  if(!mastery.topics.length) return `${header}<div class="paper-empty">${emptyState(
+    'Môn này chưa có chủ đề nào',
+    'Chủ đề được lấy từ các phần trong tài liệu. Tải tài liệu của môn lên và xử lý xong là có.',
+    '<a class="btn btn-primary" href="#/documents">Mở trang Tài liệu</a>'
+  )}</div>`;
 
-  const warningHtml=warnings.length
-    ? `<section class="surface reveal"><div class="error-box">Một phần Analytics tạm thời không tải được: ${esc(warnings.join(', '))}. Topic mastery vẫn được hiển thị.</div></section>`
-    : '';
-
-  return `${pageHeader(
-    'Analytics',
-    esc(mastery.subject_name),
-    'Theo dõi mức độ nắm vững từng topic và lịch spaced practice.',
-    `<select class="input subject-switch" data-analytics-subject>${subjects.map(s=>`<option value="${s.id}" ${s.id===sid?'selected':''}>${esc(s.name)}</option>`).join('')}</select>`
-  )}${warningHtml}<section class="stats-grid"><div class="stat-card accent-black"><span>Tổng topic</span><strong>${mastery.summary.total_topics}</strong></div><div class="stat-card accent-peach"><span>Weak</span><strong>${mastery.summary.weak_topics}</strong></div><div class="stat-card accent-lavender"><span>Developing</span><strong>${mastery.summary.developing_topics}</strong></div><div class="stat-card accent-lime"><span>Strong</span><strong>${mastery.summary.strong_topics}</strong></div></section><section class="analytics-grid"><div class="surface reveal"><div class="surface-head"><div><span class="eyebrow">Topic mastery</span><h3>Mức độ nắm vững</h3></div></div><div class="mastery-list">${mastery.topics.map(t=>{const score=Math.max(0,Math.min(100,Number(t.mastery_score||0)));return `<div class="mastery-row"><div><strong>${esc(t.title)}</strong><small>${t.attempts} attempts · ${t.correct_answers} đúng · ${score.toFixed(1)}%</small></div><div class="mastery-bar"><i style="width:${score}%"></i></div>${badge(t.status,statusTone(t.status))}</div>`;}).join('')||'<p class="muted">Chưa có topic data.</p>'}</div></div><div class="surface reveal"><div class="surface-head"><div><span class="eyebrow">Ưu tiên</span><h3>Đề xuất luyện tập</h3></div><span>${esc(recs.strategy||'')}</span></div><div class="recommend-list">${(recs.recommendations||[]).map(r=>`<div class="recommend-item"><b>#${r.rank}</b><div><strong>${esc(r.title)}</strong><p>${esc(r.reason)}</p></div></div>`).join('')||'<p class="muted">Chưa có đề xuất.</p>'}</div></div></section><section class="surface reveal"><div class="surface-head"><div><span class="eyebrow">7 ngày tới</span><h3>Spaced practice</h3></div><span>${esc(plan.algorithm||'')}</span></div><div class="timeline">${(plan.days||[]).map(d=>`<div class="timeline-day"><div class="timeline-date"><b>${new Date(d.date).getDate()}</b><span>${new Intl.DateTimeFormat('vi-VN',{weekday:'short'}).format(new Date(d.date))}</span></div><div>${d.items.map(i=>`<div class="timeline-item"><strong>${esc(i.title)}</strong><small>${i.interval_days} ngày · priority ${Number(i.priority_score).toFixed(2)} · ${esc(i.due_status)}</small></div>`).join('')||'<span class="muted">Không có topic</span>'}</div></div>`).join('')||'<p class="muted">Chưa có lịch spaced practice.</p>'}</div></section><section class="surface reveal"><div class="surface-head"><div><span class="eyebrow">Weak topics</span><h3>${weak.count||0} topic cần chú ý</h3></div></div><div class="chip-wrap">${(weak.topics||[]).map(x=>`<span class="topic-chip">${esc(x.title)} · ${Math.max(0,Math.min(100,Number(x.mastery_score||0))).toFixed(0)}%</span>`).join('')||'<span class="muted">Không có weak topic theo ngưỡng hiện tại.</span>'}</div></section>`;
+  // Phần phụ nào lỗi thì báo ngay tại chỗ của phần đó
+  const failed=what=>`<div class="error-box">Chưa tải được ${what}. Tải lại trang để thử lại.</div>`;
+  const started=mastery.topics.some(t=>t.attempts>0);
+  return `${header}${started?'':`<div class="first-quiz reveal"><div><h2>Chưa có điểm nào cho môn này</h2><p>Làm một quiz từ tài liệu của môn, kết quả từng chủ đề sẽ được ghi vào sổ bên dưới.</p></div>${button('Tạo quiz đầu tiên',{variant:'primary',iconName:'quiz',attrs:'data-practice="v5"'})}</div>`}
+    <div class="analytics-grid"><section class="gradebook reveal" aria-labelledby="mastery-h"><h2 id="mastery-h">Sổ điểm theo chủ đề</h2>${masterySummary(mastery.summary)}
+      <div class="mastery-list">${withMore(mastery.topics.map(masteryRow),10,'chủ đề')}</div></section>
+    <div class="practice-side">${!started?'':weakResult.status==='fulfilled'?weakNote(weakResult.value.topics||[]):failed('danh sách chủ đề yếu')}
+      ${recsResult.status==='fulfilled'?recommendNote(recsResult.value):failed('đề xuất luyện tập')}</div></div>
+    <section class="week reveal" aria-labelledby="week-h"><h2 id="week-h">Lịch ôn 7 ngày</h2>${planResult.status==='fulfilled'?weekCalendar(planResult.value):failed('lịch ôn')}</section>`;
 }
 
-export async function communityView(){ const posts=await api.communityPosts({limit:50,offset:0}); return `${pageHeader('Cộng đồng','Học cùng nhau mà không lộ nguồn riêng tư.','Publish quiz/deck, like, save và fork nội dung công khai.',button('Chia sẻ tài nguyên',{iconName:'plus',attrs:'data-publish-community'}))}${posts.length?`<div class="community-grid">${posts.map(p=>{const id=p.post_id??p.id; return `<article class="surface community-card reveal"><div class="community-visual ${p.resource_type==='QUIZ'?'visual-quiz':'visual-deck'}"><span>${esc(p.resource_type||'STUDY')}</span><b>${esc((p.title||'Shared resource').slice(0,1))}</b></div><div class="community-body"><span class="eyebrow">${esc(p.resource_type||'RESOURCE')}</span><h3>${esc(p.title||'Tài nguyên học tập')}</h3><p>${esc(p.description||'Được chia sẻ trong cộng đồng Smart Study.')}</p><div class="community-actions"><button class="chip-btn" data-like-post="${id}">${p.liked_by_me?'♥ Liked':'♡ Like'} · ${Number(p.like_count||0)}</button><button class="chip-btn" data-save-post="${id}">${p.saved_by_me?'▣ Saved':'⌑ Save'} · ${Number(p.save_count||0)}</button><button class="chip-btn dark" data-fork-post="${id}">Fork ↗</button></div></div></article>`}).join('')}</div>`:emptyState('Cộng đồng đang trống','Hãy publish một quiz hoặc flashcard deck đầu tiên.')}`; }
+// Hiện trước vài mục, phần còn lại gập trong <details>
+const withMore=(items,max,unit)=>items.slice(0,max).join('')+(items.length>max?`<details class="more"><summary>Xem thêm ${items.length-max} ${unit}</summary>${items.slice(max).join('')}</details>`:'');
+const percent=n=>`${Number(n).toLocaleString('vi-VN',{maximumFractionDigits:1})}%`;
+
+function masterySummary(s){
+  const parts=[['strong',s.strong_topics,'Nắm vững'],['developing',s.developing_topics,'Đang tiến bộ'],['weak',s.weak_topics,'Cần ôn thêm'],['none',s.not_enough_data_topics,'Chưa đủ dữ liệu']];
+  return `<div class="mastery-split" aria-hidden="true">${parts.filter(([,n])=>n).map(([key,n])=>`<i class="is-${key}" style="flex:${n}"></i>`).join('')}</div>
+    <ul class="mastery-legend">${parts.map(([key,n,text])=>`<li class="is-${key}"><b>${n}</b> ${text}</li>`).join('')}</ul>`;
+}
+
+function masteryRow(t){
+  const score=Math.max(0,Math.min(100,Number(t.mastery_score||0))), tone=statusTone(t.status);
+  return `<div class="mastery-row"><div><strong>${esc(taskTitle(t.title))}</strong><small>${t.attempts?`Đúng ${t.correct_answers} trên ${t.attempts} lượt trả lời${t.last_practiced_at?`, gần nhất ${fmtDate(t.last_practiced_at)}`:''}`:'Chưa trả lời câu nào'}</small></div>
+    <b class="mastery-score">${t.attempts?percent(score):'<span title="Chưa có điểm">—</span>'}</b><div class="mastery-bar tone-${tone}" aria-hidden="true"><i style="width:${score}%"></i></div>${badge(t.status,tone)}</div>`;
+}
+
+function weakNote(topics){
+  if(!topics.length) return '<section class="weak-note calm reveal"><h2>Không có chủ đề yếu</h2><p>Chưa có chủ đề nào dưới 60% sau ít nhất hai lượt trả lời.</p></section>';
+  return `<section class="weak-note reveal"><h2>${topics.length} chủ đề yếu</h2><ul>${withMore(topics.map(x=>`<li><span>${esc(taskTitle(x.title))}</span><b>${percent(Math.max(0,Math.min(100,Number(x.mastery_score||0))))}</b></li>`),4,'chủ đề')}</ul></section>`;
+}
+
+// Backend viết lý do bằng tiếng Anh, nên dựng lại câu tiếng Việt từ trạng thái
+const recommendReason=r=>({
+  WEAK:'Dưới 60%, nên ôn phần này trước.',
+  DEVELOPING:`Đang ở ${percent(Number(r.mastery_score||0))}, từ 80% là nắm vững.`,
+  NOT_ENOUGH_DATA:r.attempts?`Mới trả lời ${r.attempts} lượt, cần thêm để chấm chính xác.`:'Chưa luyện lần nào.',
+}[r.status]||'Nên luyện thêm phần này.');
+// Chiến lược của backend: yếu trước, rồi đang tiến bộ, rồi chưa đủ dữ liệu. Giá trị lạ thì không ghi gì.
+const strategyText=s=>/^WEAK(EST_FIRST| > DEVELOPING)/.test(s||'')?'Phần yếu nhất xếp trước, phần đã nắm vững được bỏ qua.':'';
+const algorithmText=a=>a==='SSA-REC-WEEK-V1'?'Các phần được đề xuất chia đều trong tuần, phần cần ôn nhất xếp trước.':a==='SPACED_REPETITION_V1'?'Ôn lặp lại ngắt quãng: phần càng vững thì càng lâu mới phải ôn lại.':'';
+
+function recommendNote(recs){
+  const items=recs.recommendations||[], note=strategyText(recs.strategy);
+  if(!items.length) return '<section class="recommend reveal"><h2>Đề xuất luyện tập</h2><p>Mọi chủ đề của môn này đều đã nắm vững.</p></section>';
+  return `<section class="recommend reveal"><h2>Đề xuất luyện tập</h2>${note?`<p>${note}</p>`:''}<div class="recommend-list">${withMore(items.map(r=>`<div class="recommend-item"><b>${r.rank}</b><div><strong>${esc(taskTitle(r.title))}</strong><p>${recommendReason(r)}</p></div></div>`),5,'đề xuất')}</div></section>`;
+}
+
+function weekCalendar(plan){
+  const days=plan.days||[], today=isoDay(), note=algorithmText(plan.algorithm);
+  if(!days.some(x=>x.items.length)) return '<p class="muted">Tuần này chưa có phần nào cần ôn.</p>';
+  const item=i=>`<li><strong>${esc(taskTitle(i.title))}</strong><small>${esc(label(i.due_status))}${i.interval_days>0?`, ôn lại mỗi ${i.interval_days>1?`${i.interval_days} `:''}ngày`:''}</small></li>`;
+  return `${note?`<p>${note}</p>`:''}<ol class="timeline">${days.map(x=>`<li class="timeline-day ${x.date===today?'is-today':''}"><div class="timeline-date"><span>${x.date===today?'Hôm nay':new Intl.DateTimeFormat('vi-VN',{weekday:'long'}).format(localDay(x.date))}</span><b>${localDay(x.date).getDate()}</b></div>${x.items.length?`<ul>${withMore(x.items.map(item),3,'phần')}</ul>`:'<p class="muted">Không có phần cần ôn</p>'}</li>`).join('')}</ol>`;
+}
+
+/* ── Cộng đồng: mỗi bài là một tờ giấy ghim trên bảng ── */
+// Nút Thích và Lưu: app.js dựng lại nội dung bằng hàm này sau mỗi lần bấm
+export const reactionHtml=(kind,on,count)=>{
+  const [iconName,off,done]=kind==='like'?['heart','Thích','Đã thích']:['bookmark','Lưu','Đã lưu'];
+  return `${icon(iconName)}<span>${on?done:off}</span><b>${count}</b>`;
+};
+
+export async function communityView(){
+  const posts=await api.communityPosts({limit:50,offset:0});
+  const share=button('Chia sẻ quiz hoặc bộ thẻ',{iconName:'plus',attrs:'data-publish-community'});
+  return `${pageHeader('','Cộng đồng','Quiz và bộ thẻ do các bạn học khác chia sẻ. Sao chép về để làm và sửa theo ý mình.',posts.length?share:'')}${posts.length
+    ?`<div class="pinboard"><div class="community-grid">${posts.map(communityCard).join('')}</div></div>`
+    :`<div class="paper-empty">${emptyState('Bảng ghim còn trống','Hãy là người đầu tiên chia sẻ một quiz hoặc bộ thẻ.',share)}</div>`}`;
+}
+
+function communityCard(p){
+  // API danh sách không trả resource_type, chỉ có quiz_id hoặc flashcard_deck_id
+  const id=p.post_id??p.id, quiz=p.resource_type?p.resource_type==='QUIZ':p.quiz_id!=null, kind=quiz?'Quiz':'Bộ thẻ';
+  const title=esc(p.title||`${kind} không có tiêu đề`), mine=p.owner_id!=null&&p.owner_id===state.auth?.user?.id;
+  return `<article class="community-card ${quiz?'is-quiz':'is-deck'} reveal"><span class="community-kind">${icon(quiz?'quiz':'cards')}${kind}</span>
+    <h3 title="${title}">${title}</h3>${p.description?`<p>${esc(p.description)}</p>`:''}
+    <p class="community-by">${mine?'Bạn':esc(p.owner_name||'Thành viên Smart Study')} chia sẻ ngày ${fmtDate(p.published_at)}</p>
+    <div class="community-actions"><button class="chip-btn" data-like-post="${id}" aria-pressed="${Boolean(p.liked_by_me)}">${reactionHtml('like',p.liked_by_me,Number(p.like_count||0))}</button><button class="chip-btn" data-save-post="${id}" aria-pressed="${Boolean(p.saved_by_me)}">${reactionHtml('save',p.saved_by_me,Number(p.save_count||0))}</button><button class="chip-btn dark" data-fork-post="${id}" title="Tạo một bản riêng của bạn" aria-label="Sao chép ${title}">${icon('copy')}<span>Sao chép</span></button></div></article>`;
+}
 
 export async function exportsView(){ const rows=await api.listExports(); return `${pageHeader('Xuất file','Đưa nội dung ra khỏi trình duyệt.','Tạo PDF/DOCX cho quiz, flashcard deck hoặc study plan.',button('Tạo export',{iconName:'download',attrs:'data-create-export'}))}${surface(`<div class="table-wrap"><table><thead><tr><th>Loại</th><th>ID tài nguyên</th><th>Format</th><th>Status</th><th>Ngày tạo</th><th></th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.resource_type)}</td><td>#${r.resource_id}</td><td>${badge(r.file_format,'neutral')}</td><td>${badge(r.status==='PENDING'?'Đang chờ':r.status,statusTone(r.status))}</td><td>${fmtDate(r.created_at,true)}</td><td>${r.file_url?`<button class="btn btn-soft btn-sm" data-download-export="${r.id}" data-download-filename="${esc(`${String(r.resource_type||'export').toLowerCase()}_${r.resource_id}.${String(r.file_format||'bin').toLowerCase()}`)}">Tải file</button>`:esc(r.error_message||'—')}</td></tr>`).join('')}</tbody></table></div>`,'reveal')}`; }
 
@@ -1058,7 +1115,33 @@ export async function generatePlanModal(){
   };
   form.addEventListener('input',sync); sync();
 }
-export async function publishCommunityModal(){ const [quizzes,decks]=await Promise.all([api.listQuizzes({limit:100}),api.listDecks(100)]); modal({title:'Chia sẻ tài nguyên',body:`<form id="community-form" class="stack-form"><label>Loại<select class="input" name="resource_type" data-resource-type><option value="QUIZ">Quiz</option><option value="FLASHCARD_DECK">Flashcard deck</option></select></label><label>Quiz<select class="input" name="quiz_id" data-quiz-select>${quizzes.map(q=>`<option value="${q.id}">${esc(q.title)}</option>`).join('')}</select></label><label class="hidden" data-deck-label>Deck<select class="input" name="flashcard_deck_id">${decks.map(d=>`<option value="${d.id}">${esc(d.title)}</option>`).join('')}</select></label><label>Tiêu đề bài chia sẻ<input class="input" name="title"></label><label>Mô tả<textarea class="input" name="description" rows="3"></textarea></label><button class="btn btn-primary" type="submit">Publish</button></form>`}); }
+export async function publishCommunityModal(){
+  const [quizzes,decks]=await Promise.all([api.listQuizzes({limit:100}),api.listDecks(100)]);
+  const deckFirst=!quizzes.length&&decks.length>0;
+  const options=items=>items.map(x=>`<option value="${x.id}">${esc(x.title)}</option>`).join('')||'<option value="">Chưa có gì để chia sẻ</option>';
+  const root=modal({title:'Chia sẻ lên cộng đồng',cls:'modal-form',body:`<form id="community-form" class="stack-form" novalidate>
+    <label>Loại<select class="input" name="resource_type" data-resource-type><option value="QUIZ">Quiz</option><option value="FLASHCARD_DECK" ${deckFirst?'selected':''}>Bộ thẻ</option></select></label>
+    <label class="${deckFirst?'hidden':''}">Quiz<select class="input" name="quiz_id" data-quiz-select>${options(quizzes)}</select></label>
+    <label class="${deckFirst?'':'hidden'}" data-deck-label>Bộ thẻ<select class="input" name="flashcard_deck_id">${options(decks)}</select></label>
+    <label>Tiêu đề bài chia sẻ<input class="input" name="title" maxlength="300"></label>
+    <label>Mô tả<textarea class="input" name="description" rows="3" placeholder="Không bắt buộc. Ví dụ: dùng cho bài giữa kỳ, chương 1 đến 3"></textarea></label>
+    <p class="doc-next" data-share-note></p>
+    <p class="form-error" data-form-error role="alert" hidden></p>
+    <button class="btn btn-primary btn-block" type="submit">Chia sẻ</button></form>`});
+  // Backend để trống tiêu đề nếu không nhập, nên điền sẵn tên của quiz hoặc bộ thẻ đang chọn
+  const form=root.querySelector('#community-form'), e=form.elements;
+  let typed=false;
+  const sync=()=>{
+    const deck=e.resource_type.value==='FLASHCARD_DECK', pick=deck?e.flashcard_deck_id:e.quiz_id;
+    if(!typed) e.title.value=pick.value?pick.selectedOptions[0].text:'';
+    form.querySelector('[data-share-note]').textContent=!pick.value?`Bạn chưa có ${deck?'bộ thẻ':'quiz'} nào. Hãy tạo trước rồi quay lại chia sẻ.`
+      :deck?'Bộ thẻ sẽ chuyển sang công khai: ai cũng xem và sao chép được. Tài liệu gốc không được chia sẻ.'
+      :'Quiz sẽ được xuất bản và chuyển sang công khai: ai cũng xem và sao chép được. Tài liệu gốc không được chia sẻ.';
+    form.querySelector('[type=submit]').disabled=!pick.value;
+  };
+  e.title.addEventListener('input',()=>{ typed=e.title.value!==''; });
+  form.addEventListener('change',sync); sync();
+}
 export async function exportModal(){
  const [quizzes,decks,plans]=await Promise.all([
   api.listQuizzes({limit:100}),

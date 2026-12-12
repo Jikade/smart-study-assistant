@@ -24,6 +24,9 @@ export const icons = {
   close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>',
   refresh: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.500 12a7.500 7.500 0 1 1-2.200-5.300L20 9.400M20 4.500v4.900h-4.900"/></svg>',
   arrow: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>',
+  heart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20S4 15 4 9.200A4.200 4.200 0 0 1 12 7a4.200 4.200 0 0 1 8 2.200C20 15 12 20 12 20z"/></svg>',
+  bookmark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16l-6-4.500L6 20z"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>',
   info: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><path d="M12 11v5M12 7.800v.1"/></svg>',
 };
 
@@ -55,6 +58,10 @@ const LABELS = {
   DEVELOPING: ['Đang tiến bộ', 'clock'],
   STRONG: ['Nắm vững', 'check'],
   NOT_ENOUGH_DATA: ['Chưa đủ dữ liệu', 'circle'],
+  NEW: ['Chưa học', 'circle'],
+  DUE: ['Đến hạn', 'clock'],
+  DUE_TODAY: ['Đến hạn hôm nay', 'clock'],
+  UPCOMING: ['Sắp tới', 'circle'],
   EASY: ['Dễ'],
   MEDIUM: ['Vừa'],
   HARD: ['Khó'],

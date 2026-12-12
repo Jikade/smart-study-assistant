@@ -38,6 +38,7 @@ import {
   reviewDue,
   openPlan,
   syncPlan,
+  reactionHtml,
 } from "./views.js";
 import { startLanding } from "./landing-scene.js";
 import { startDashboard } from "./dashboard-scene.js";
@@ -301,8 +302,19 @@ function bindEvents() {
     render();
   });
 
+  on("[data-practice]", "click", (e) =>
+    generateQuizModal({
+      mode: e.currentTarget.dataset.practice,
+      title: "Quiz ôn tập",
+    })
+      .then(bindModalEvents)
+      .catch((err) => toast(serverMessage(err), "danger")),
+  );
+
   on("[data-publish-community]", "click", () =>
-    publishCommunityModal().then(bindModalEvents),
+    publishCommunityModal()
+      .then(bindModalEvents)
+      .catch((err) => toast(serverMessage(err), "danger")),
   );
   on("[data-like-post]", "click", communityLike);
   on("[data-save-post]", "click", communitySave);
@@ -1008,9 +1020,10 @@ async function submitGenerateQuiz(e) {
   const timer = showWait(form, "soạn câu hỏi");
 
   try {
+    let quiz;
     if (mode === "v5") {
       const payload = { ...common, visibility, subject_family, max_per_section };
-      await api.generateQuizV5(payload);
+      quiz = await api.generateQuizV5(payload);
     } else {
       const fn =
         mode === "weak"
@@ -1020,11 +1033,17 @@ async function submitGenerateQuiz(e) {
             : mode === "due"
               ? api.generateDueQuiz
               : api.generateQuiz;
-      await fn(common);
+      quiz = await fn(common);
     }
     toast(`Đã tạo ${values.title}`, "success");
-    if (form.isConnected) closeModal();
+    const waiting = form.isConnected;
+    if (waiting) closeModal();
     if (currentRoute() === "/quizzes") render();
+    else if (waiting)
+      // Tạo từ trang Phân tích: mở luôn quiz để bắt đầu luyện
+      openQuiz(quiz.id)
+        .then(bindModalEvents)
+        .catch((err) => toast(quizMessage(err), "danger"));
   } catch (err) {
     console.error("[SSA quiz generation failed]", {
       status: err?.status,
@@ -1412,9 +1431,9 @@ function planClosed() {
 
 async function submitCommunity(e) {
   e.preventDefault();
+  const form = e.currentTarget;
   const btn = e.submitter;
-  setBusy(btn, true);
-  const fd = new FormData(e.currentTarget);
+  const fd = new FormData(form);
   const deck = fd.get("resource_type") === "FLASHCARD_DECK";
   const payload = {
     quiz_id: deck ? null : Number(fd.get("quiz_id")),
@@ -1422,45 +1441,75 @@ async function submitCommunity(e) {
     title: fd.get("title") || null,
     description: fd.get("description") || null,
   };
+  formError(form, "");
+  setBusy(btn, true, "Đang chia sẻ…");
   try {
-    await api.publishCommunity(payload);
-    closeModal();
-    toast("Đã chia sẻ lên cộng đồng", "success");
-    render();
+    const post = await api.publishCommunity(payload);
+    // Đã chia sẻ từ trước thì backend trả lại bài cũ, không đổi tiêu đề hay mô tả
+    const shared = document.querySelector(`[data-like-post="${post.id}"]`);
+    if (shared)
+      toast("Mục này đã có trên bảng ghim từ trước, bài cũ được giữ nguyên.");
+    else toast("Đã chia sẻ lên cộng đồng", "success");
+    if (form.isConnected) closeModal();
+    if (currentRoute() === "/community") render();
   } catch (err) {
-    toast(err.message, "danger");
     setBusy(btn, false);
+    const message = serverMessage(err, {
+      404: `${deck ? "Bộ thẻ" : "Quiz"} này không còn nữa. Hãy chọn mục khác.`,
+      409: "Chưa chia sẻ được mục này. Thử lại sau ít phút.",
+    });
+    if (form.isConnected) formError(form, message);
+    else toast(message, "danger");
   }
 }
-async function communityLike(e) {
-  const btn = e.currentTarget;
+
+const postMessage = (err) =>
+  serverMessage(err, {
+    404: "Bài chia sẻ này không còn nữa. Tải lại trang để cập nhật.",
+  });
+
+// Khóa nút trong lúc gửi: mỗi lần gọi là bật hoặc tắt, bấm đúp sẽ thành không đổi gì
+async function toggleReaction(btn, kind, send) {
+  btn.disabled = true;
   try {
+    const [on, count] = await send();
+    btn.setAttribute("aria-pressed", on);
+    btn.innerHTML = reactionHtml(kind, on, count);
+  } catch (err) {
+    toast(postMessage(err), "danger");
+  }
+  btn.disabled = false;
+}
+function communityLike(e) {
+  const btn = e.currentTarget;
+  return toggleReaction(btn, "like", async () => {
     const r = await api.likePost(Number(btn.dataset.likePost));
-    btn.textContent = `${r.liked ? "♥ Liked" : "♡ Like"} · ${Number(r.like_count || 0)}`;
-  } catch (err) {
-    toast(err.message, "danger");
-  }
+    return [r.liked, Number(r.like_count || 0)];
+  });
 }
-async function communitySave(e) {
+function communitySave(e) {
   const btn = e.currentTarget;
-  try {
+  return toggleReaction(btn, "save", async () => {
     const r = await api.savePost(Number(btn.dataset.savePost));
-    btn.textContent = `${r.saved ? "▣ Saved" : "⌑ Save"} · ${Number(r.save_count || 0)}`;
-  } catch (err) {
-    toast(err.message, "danger");
-  }
+    return [r.saved, Number(r.save_count || 0)];
+  });
 }
 async function communityFork(e) {
   const btn = e.currentTarget;
-  setBusy(btn, true);
+  setBusy(btn, true, "Đang sao chép…");
   try {
     const r = await api.forkPost(Number(btn.dataset.forkPost));
-    toast(`Đã fork ${r.resource_type} #${r.resource_id}`, "success");
-    setBusy(btn, false);
+    toast(
+      r.resource_type === "QUIZ"
+        ? "Đã sao chép. Bản của bạn nằm ở trang Quiz, dưới dạng bản nháp."
+        : "Đã sao chép. Bản của bạn nằm ở trang Flashcards.",
+      "success",
+      6000,
+    );
   } catch (err) {
-    toast(err.message, "danger");
-    setBusy(btn, false);
+    toast(postMessage(err), "danger");
   }
+  setBusy(btn, false);
 }
 async function downloadExport(e) {
   const btn = e.currentTarget;

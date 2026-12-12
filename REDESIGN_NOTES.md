@@ -91,7 +91,7 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 - Ô môn học của quiz thủ công là danh sách chọn thay cho ô nhập ID, vẫn là `name="subject_id"`. Lý do: người dùng không biết ID.
 - Gọi thêm `api.listSubjects` khi mở trang để ghi tên môn lên phiếu. Gọi lỗi thì danh sách quiz vẫn hiện, nhưng phiếu ghi "—" kèm tooltip.
 
-## Flashcards (chưa commit)
+## Flashcards (commit `700780f`)
 
 - Nút chấm đổi từ Again/Hard/Good/Easy thành Quên/Khó/Nhớ/Dễ, vẫn gửi `rating` 0, 1, 2, 3. Bốn nút khóa lại trong lúc lưu. Lý do: tránh bấm nhanh gửi hai lần.
 - Sửa lỗi hộp ôn tự mở lại: đóng hộp trong lúc đang lưu lần chấm thì thẻ tiếp theo không còn bật lên. Lý do: trước đây mỗi thẻ mở một hộp thoại mới.
@@ -104,7 +104,7 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 - Đóng form trong lúc AI đang soạn thì việc tạo vẫn chạy, xong có thông báo nhanh, không vẽ lại trang khác đang mở.
 - Câu báo không tải được thẻ đến hạn còn chữ "deck". Lý do: `test_frontend_learning_reliability_v1.py` tìm nguyên văn câu "Danh sách deck vẫn được hiển thị".
 
-## Kế hoạch (chưa commit)
+## Kế hoạch (commit `700780f`)
 
 - Trạng thái nhiệm vụ là nhóm nút chọn thay cho `<select>`, vẫn giữ class `task-status`, `data-task` và gọi `api.updateStudyTask` với 4 giá trị cũ.
 - Đổi trạng thái hỏng thì nút trở về trạng thái đang lưu trên máy chủ. Lý do: trước đây ô chọn vẫn hiện giá trị chưa lưu được.
@@ -116,6 +116,25 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 - Ngày bắt đầu mặc định và các ngày hiển thị tính theo giờ máy. Lý do: trước đây tính theo giờ UTC nên trước 7 giờ sáng ở Việt Nam form điền ngày hôm qua.
 - Form tạo kế hoạch báo lỗi ngay dưới ô: ngày thi trước ngày bắt đầu, số phút ngoài khoảng 1 đến 720. Lý do: đúng điều kiện của backend.
 - Gọi thêm `api.listSubjects` khi mở trang và khi mở chi tiết, để ghi tên môn. Gọi lỗi thì danh sách ghi "—" kèm tooltip.
+
+## Phân tích (chưa commit)
+
+- Môn chưa có điểm nào thì có nút "Tạo quiz đầu tiên", mở form tạo quiz sẵn có. Lý do: có quiz đã làm thì trang mới có dữ liệu.
+- Tạo quiz xong ở ngoài trang Quiz mà form vẫn đang mở thì mở luôn quiz đó. Lý do: không phải tự sang trang Quiz tìm.
+- Lý do đề xuất được viết lại từ trạng thái và điểm, không hiện câu của backend. Lý do: backend trả câu tiếng Anh. Mốc 60% và 80% trong câu lấy theo backend; backend đổi mốc thì phải sửa `recommendReason()` và `weakNote()` trong `views.js`.
+- Tên chiến lược và thuật toán đổi thành câu mô tả ngắn; giá trị lạ thì không hiện. Điểm ưu tiên trong lịch 7 ngày không hiện nữa. Lý do: đây là thông số nội bộ.
+- Chủ đề yếu, đề xuất hoặc lịch tải lỗi thì phần đó tự báo lỗi, các phần khác vẫn hiện. Lý do: không được báo nhầm lỗi tải là không có dữ liệu.
+- Chủ đề chưa có lượt trả lời nào hiện "—" thay cho 0%. Lý do: chưa làm khác với làm sai hết.
+
+## Cộng đồng (chưa commit)
+
+- Loại bài chia sẻ suy từ `quiz_id`. Lý do: API thật không trả `resource_type`.
+- Nút Thích và Lưu khóa lại trong lúc gửi. Lý do: API là bật/tắt, bấm nhanh hai lần sẽ tự hủy.
+- Sao chép xong có thông báo ghi bản sao nằm ở đâu; quiz sao chép là bản nháp. Lý do: trước đây không biết tìm ở đâu.
+- Hộp chia sẻ nói trước quiz hoặc bộ thẻ sẽ thành công khai. Lý do: backend tự đổi `visibility` khi chia sẻ, trước đây không báo.
+- Tiêu đề bài được điền sẵn theo tên mục đang chọn cho tới khi người dùng tự sửa. Lý do: bớt phải gõ lại.
+- Chia sẻ lại một mục đã có trên bảng thì báo là đã có từ trước. Lý do: backend trả bài cũ, tiêu đề và mô tả mới không được lưu.
+- Lỗi chia sẻ hiện trong form bằng tiếng Việt. Không có quiz hay bộ thẻ nào thì nút Chia sẻ bị khóa.
 
 ## Các test script trong `frontend/scripts`
 
