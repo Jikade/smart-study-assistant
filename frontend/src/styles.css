@@ -4,7 +4,8 @@
      A1 Nền và chữ   A2 Nút   A3 Badge   A4 Ô nhập   A5 Khối và tiêu đề trang
      A6 Khung ứng dụng (sidebar, thanh đầu trang)   A7 Hộp thoại   A8 Thông báo nhanh
      A9 Trống, đang tải, lỗi   A10 Màn hình mở đầu   A11 Giảm chuyển động
-   Phần B: từng trang. Mới đổi sang màu và cỡ chữ của tokens, bố cục chưa làm lại. */
+   Phần B: từng trang. Landing, Tổng quan, Môn học, Tài liệu đã làm lại, nằm ở cuối file.
+   Các trang còn lại mới đổi sang màu và cỡ chữ của tokens, bố cục chưa làm lại. */
 
 /* ═════════ A1. Nền và chữ ═════════ */
 *,
@@ -1190,56 +1191,21 @@ form:has([aria-busy="true"]) .upload-progress {
   gap: 18px;
   margin-bottom: 18px;
 }
-.file-chip {
-  padding: 5px 8px;
-  border: 1px solid currentColor;
-  border-radius: 7px;
-  font-size: var(--t-13);
-  font-weight: 600;
-}
 .card-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 18px;
 }
-.subject-card,
 .quiz-card,
 .deck-card {
   padding: 0;
   overflow: hidden;
   transition: transform 0.22s ease;
 }
-.subject-cover {
-  height: 145px;
-  background: linear-gradient(135deg, var(--subject), color-mix(in srgb, var(--subject) 55%, var(--surface)));
-  display: grid;
-  place-items: center;
-  position: relative;
-}
-.subject-cover:after {
-  content: "";
-  position: absolute;
-  width: 100px;
-  height: 100px;
-  border-radius: 47% 53% 62% 38%;
-  background: rgba(255, 255, 255, 0.42);
-  animation: morph 7s ease-in-out infinite;
-}
-.subject-cover span {
-  font-family: var(--display);
-  font-size: 2.1rem;
-  position: relative;
-  z-index: 1;
-}
-.subject-card-body {
-  padding: 20px;
-}
-.subject-card h3,
 .quiz-card h3,
 .deck-card h3 {
   margin: 0;
 }
-.subject-card p,
 .quiz-card p,
 .deck-card p {
   color: var(--ink-soft);
@@ -1374,27 +1340,10 @@ form:has([aria-busy="true"]) .upload-progress {
   border-top: 1px solid var(--line);
   font-size: var(--t-14);
 }
-.doc-name {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.doc-name strong,
-.doc-name small {
-  display: block;
-}
-.doc-name small {
-  color: var(--ink-soft);
-  margin-top: 4px;
-}
 .table-actions {
   display: flex;
   gap: 6px;
   justify-content: flex-end;
-}
-.table-actions .icon-btn {
-  width: 34px;
-  height: 34px;
 }
 .chat-layout {
   display: grid;
@@ -1849,26 +1798,6 @@ form:has([aria-busy="true"]) .upload-progress {
   gap: 8px;
   align-items: center;
   margin-bottom: 20px;
-}
-.chunk-list {
-  display: grid;
-  gap: 10px;
-}
-.chunk-list article {
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 12px;
-}
-.chunk-list article > div {
-  display: flex;
-  gap: 10px;
-  font-size: var(--t-13);
-  color: var(--ink-soft);
-}
-.chunk-list p {
-  white-space: pre-wrap;
-  line-height: 1.55;
-  font-size: var(--t-14);
 }
 .question-preview {
   display: grid;
@@ -4288,5 +4217,443 @@ body:has(.dash) .ambient {
   }
   .obj h3 {
     font-size: var(--t-16);
+  }
+}
+
+/* ═════════ Môn học ═════════
+   .notebooks > li > .subject-card: cuốn vở bọc bìa màu của môn, --c là màu đó
+   .book-label: nhãn vở ghi tên, mô tả và các nút */
+.notebooks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 40px 32px;
+  margin: 0;
+  padding: 0 8px 24px 0;
+  list-style: none;
+}
+.notebooks > li {
+  display: grid;
+  min-width: 0;
+}
+.subject-card,
+.cover-preview {
+  border-radius: 4px 10px 10px 4px;
+  /* gáy vở, nếp gấp cạnh gáy, ánh sáng xiên, vân bìa */
+  background:
+    linear-gradient(
+      90deg,
+      rgba(43, 28, 18, 0.34) 0 20px,
+      rgba(43, 28, 18, 0.16) 20px 22px,
+      rgba(255, 243, 220, 0.2) 23px,
+      transparent 32px
+    ),
+    linear-gradient(150deg, rgba(255, 243, 220, 0.2), transparent 45%, rgba(43, 28, 18, 0.14)),
+    var(--grain),
+    var(--c);
+}
+.subject-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 280px;
+  padding: 32px 24px 26px 46px;
+  /* ba lớp đầu là mép các trang giấy lộ ra dưới bìa */
+  box-shadow:
+    3px 3px 0 -1px #f3e6d0,
+    5px 5px 0 -1px #cdb794,
+    6px 6px 0 -1px #f3e6d0,
+    0 18px 26px -10px rgba(84, 50, 22, 0.5);
+  transition: transform var(--dur-lift) var(--ease);
+}
+.book-label {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 18px 16px 10px;
+  border-radius: var(--r-paper);
+  background: var(--grain), var(--surface);
+  box-shadow:
+    inset 0 0 0 4px var(--surface),
+    inset 0 0 0 5px var(--line),
+    0 1px 3px rgba(43, 28, 18, 0.3);
+}
+.book-label h3 {
+  margin: 0;
+  font-size: var(--t-22);
+}
+.book-label h3,
+.book-label p {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.book-label p {
+  margin: 8px 0 12px;
+  color: var(--ink-soft);
+  font-size: var(--t-14);
+}
+.book-label .badge {
+  margin-bottom: 8px;
+}
+.book-label .card-actions {
+  align-self: stretch;
+  gap: 0;
+  margin-top: auto;
+}
+.book-label .card-actions .btn {
+  margin-right: auto;
+  padding-inline: 12px;
+}
+.paper-empty {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 24px 0;
+  border-radius: var(--r-paper);
+  background: var(--grain), var(--surface);
+  box-shadow: var(--paper-shadow);
+}
+
+/* Form tạo, sửa môn: bìa xem trước đổi theo tên và màu đang nhập */
+.cover-preview {
+  display: grid;
+  place-items: center;
+  width: 200px;
+  height: 112px;
+  justify-self: center;
+  padding: 16px 16px 16px 38px;
+  box-shadow:
+    3px 3px 0 -1px #f3e6d0,
+    4px 4px 0 -1px #cdb794,
+    0 10px 16px -8px rgba(84, 50, 22, 0.5);
+  transform: rotate(-2deg);
+}
+.cover-preview b {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 6px 12px;
+  border-radius: var(--r-paper);
+  background: var(--surface);
+  font: var(--w-bold) var(--t-16) / 1.35 var(--display);
+  text-align: center;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.cover-colors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.cover-colors button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 4px solid var(--surface);
+  border-radius: 50%;
+  background: var(--c);
+}
+.cover-colors button[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--ink);
+}
+.cover-colors .color-input {
+  width: 72px;
+  min-height: 44px;
+  height: 44px;
+  margin-left: 4px;
+}
+
+/* ═════════ Tài liệu ═════════
+   .folder: bìa hồ sơ có tai ghi số lượng, bên trong là bảng trên giấy.
+   Khi bìa hẹp hơn 840px (điện thoại, máy tính bảng, màn nhỏ còn sidebar) mỗi dòng của bảng thành một tờ giấy riêng. */
+.folder {
+  container-type: inline-size;
+  --manila: #e2c692;
+  position: relative;
+  margin-top: 60px;
+  padding: 12px;
+  border-radius: 0 10px 8px 8px;
+  background: var(--grain), var(--manila);
+  box-shadow: var(--paper-shadow);
+}
+[data-theme="dark"] .folder {
+  --manila: #5f4a30;
+}
+.folder-tab {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  margin: 0;
+  padding: 9px 34px 5px 18px;
+  border-radius: 8px 0 0 0;
+  background: var(--grain), var(--manila);
+  clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 100%, 0 100%);
+  font-size: var(--t-14);
+  font-weight: var(--w-semibold);
+}
+.doc-table {
+  width: 100%;
+  border-collapse: collapse;
+  border-radius: var(--r-paper);
+  background: var(--grain), var(--surface);
+  box-shadow: 0 1px 3px rgba(84, 50, 22, 0.3);
+}
+.doc-table th {
+  padding: 14px 12px 10px;
+  color: var(--ink-soft);
+  font-size: var(--t-13);
+  font-weight: var(--w-medium);
+  text-align: left;
+  white-space: nowrap;
+}
+.doc-table td {
+  padding: 14px 12px;
+  border-top: 1px solid var(--line);
+  font-size: var(--t-14);
+  white-space: nowrap;
+}
+.doc-table tr > :first-child {
+  width: 100%;
+  padding-left: 20px;
+  white-space: normal;
+}
+.doc-name {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.doc-name > div {
+  min-width: 0;
+}
+.doc-name strong {
+  display: block;
+  font-size: var(--t-16);
+  font-weight: var(--w-semibold);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.doc-name small {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-soft);
+}
+.doc-name small i {
+  flex: none;
+  width: 8px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--c);
+}
+.doc-error {
+  max-width: 60ch;
+  margin: 6px 0 0;
+  color: var(--brick-deep);
+  font-size: var(--t-14);
+}
+/* Tờ giấy nhỏ gấp góc ghi loại tệp */
+.file-chip {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: end center;
+  width: 44px;
+  height: 52px;
+  padding-bottom: 5px;
+  background: linear-gradient(225deg, transparent 10px, var(--note-cream) 10px);
+  color: var(--note-accent);
+  font-size: var(--t-13);
+  font-weight: var(--w-semibold);
+  filter: drop-shadow(0 1px 2px rgba(84, 50, 22, 0.45));
+}
+.file-chip::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 14px;
+  height: 14px;
+  background: linear-gradient(225deg, transparent 50%, #d3bb95 50%);
+}
+
+.modal-doc h3 {
+  margin: 24px 0 12px;
+  font-size: var(--t-18);
+}
+.modal-doc .detail-meta {
+  gap: 8px 16px;
+  margin-bottom: 0;
+  color: var(--ink-soft);
+  font-size: var(--t-14);
+}
+.modal-doc .form-error,
+.doc-next {
+  margin: 16px 0 0;
+}
+.modal-doc [data-form-error] {
+  margin: 0 0 16px;
+}
+.doc-next {
+  padding: 12px 14px;
+  border-radius: var(--r-control);
+  background: var(--honey-tint);
+  color: var(--honey-deep);
+  font-size: var(--t-14);
+}
+.modal-doc .modal-actions {
+  align-items: center;
+}
+.doc-hint {
+  flex: 1 1 260px;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: var(--t-14);
+}
+.chunk-list {
+  display: grid;
+  gap: 14px;
+}
+.chunk-list article {
+  min-width: 0;
+  padding: 14px 18px 16px;
+  border-left: 3px solid var(--honey);
+  border-radius: var(--r-paper);
+  background: var(--page);
+}
+.chunk-list article > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  color: var(--ink-soft);
+  font-size: var(--t-13);
+}
+.chunk-list b {
+  color: var(--ink);
+}
+.chunk-list p {
+  max-width: 75ch;
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* Ô thả tệp: ô nhập thật trong suốt, phủ kín khung nên bấm hay kéo thả đều được */
+.stack-form .drop {
+  position: relative;
+  justify-items: center;
+  gap: 4px;
+  padding: 26px 20px;
+  border: 2px dashed var(--line-strong);
+  border-radius: var(--r-control);
+  background: var(--page);
+  text-align: center;
+  transition: border-color var(--dur-fast), background-color var(--dur-fast);
+}
+.drop:hover,
+.drop.has-file {
+  border-color: var(--clay);
+  background: var(--clay-tint);
+}
+.drop:has(:focus-visible) {
+  outline: 3px solid var(--link);
+  outline-offset: 2px;
+}
+.drop:has([aria-invalid="true"]) {
+  border-color: var(--brick);
+}
+.drop .icon svg {
+  width: 32px;
+  height: 32px;
+  color: var(--link);
+}
+.drop b {
+  font-size: var(--t-16);
+  font-weight: var(--w-semibold);
+  overflow-wrap: anywhere;
+}
+.drop small {
+  color: var(--ink-soft);
+}
+.drop input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+@container (max-width: 840px) {
+  .doc-table,
+  .doc-table tbody {
+    display: grid;
+    gap: 14px;
+    background: none;
+    box-shadow: none;
+  }
+  .doc-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .doc-table tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    min-width: 0;
+    padding: 16px 12px 8px 16px;
+    border-radius: var(--r-paper);
+    background: var(--grain), var(--surface);
+    box-shadow: 0 1px 2px rgba(84, 50, 22, 0.24), 0 6px 10px -4px rgba(84, 50, 22, 0.3);
+  }
+  .doc-table td,
+  .doc-table tr > :first-child {
+    padding: 0;
+    border: 0;
+  }
+  .doc-table td:not(:first-child, :last-child) {
+    color: var(--ink-soft);
+  }
+  .doc-table td[data-label="Số trang"]::after {
+    content: " trang";
+  }
+  .doc-table .no-pages {
+    display: none;
+  }
+  .doc-table tr > :last-child {
+    margin-left: auto;
+  }
+}
+@media (max-width: 580px) {
+  .notebooks {
+    gap: 30px;
+  }
+  .subject-card {
+    min-height: 218px;
+    padding: 22px 18px 20px 40px;
+  }
+  .page-heading:has([data-create-subject], [data-upload-document]) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--s-16);
+  }
+  .heading-actions > :is([data-create-subject], [data-upload-document]) {
+    flex: 1;
+  }
+  .folder {
+    margin-inline: -4px;
+    padding: 10px;
+  }
+  .modal-doc .modal-actions .btn {
+    flex: 1 0 auto;
+    padding-inline: 14px;
   }
 }

@@ -23,6 +23,7 @@ import {
   publishCommunityModal,
   exportModal,
   openDocument,
+  docErrorText,
   openConversation,
   openQuiz,
   startQuiz,
@@ -210,12 +211,14 @@ function bindEvents() {
   });
 
   on("[data-upload-document],[data-quick-upload]", "click", () =>
-    uploadModal().then(bindModalEvents),
+    uploadModal()
+      .then(bindModalEvents)
+      .catch((err) => toast(serverMessage(err), "danger")),
   );
   on("[data-doc-id]", "click", (e) =>
     openDocument(Number(e.currentTarget.dataset.docId))
       .then(bindModalEvents)
-      .catch((err) => toast(err.message, "danger")),
+      .catch((err) => toast(serverMessage(err), "danger")),
   );
   on("[data-process-doc]", "click", processDoc);
   on("[data-delete-doc]", "click", deleteDoc);
@@ -317,6 +320,16 @@ function bindModalEvents() {
   document
     .getElementById("subject-form")
     ?.addEventListener("submit", submitSubject);
+  for (const [id, field] of [
+    ["subject-form", "name"],
+    ["upload-form", "file"],
+  ]) {
+    const form = document.getElementById(id);
+    form?.addEventListener("input", () => {
+      fieldError(form, field, "");
+      formError(form, "");
+    });
+  }
   document
     .getElementById("upload-form")
     ?.addEventListener("submit", submitUpload);
@@ -347,8 +360,9 @@ function bindModalEvents() {
   document
     .querySelector("[data-chat-form]")
     ?.addEventListener("submit", submitChat);
+  // Chỉ gắn nút trong hộp thoại: nút cùng tên ở bảng đã được bindEvents gắn, gắn nữa sẽ gửi hai lần
   document
-    .querySelectorAll("[data-process-doc]")
+    .querySelectorAll("#modal-root [data-process-doc]")
     .forEach((x) => x.addEventListener("click", processDoc));
   document
     .querySelectorAll("[data-embed-doc]")
@@ -387,9 +401,12 @@ function switchAuth(mode) {
   bindModalEvents();
 }
 
+// Dòng báo lỗi của ô có id <tên form>-<tên ô>-msg, ví dụ auth-email-msg
 function fieldError(form, name, message) {
   const input = form.elements[name];
-  const msg = document.getElementById(`auth-${name}-msg`);
+  const msg = document.getElementById(
+    `${form.id.replace("-form", "")}-${name}-msg`,
+  );
   if (!input || !msg) return;
   if (message) input.setAttribute("aria-invalid", "true");
   else input.removeAttribute("aria-invalid");
@@ -500,26 +517,56 @@ async function logout() {
   render();
 }
 
+// Lỗi chung cho các thao tác với máy chủ; known là câu riêng cho từng mã lỗi
+function serverMessage(err, known = {}) {
+  if (known[err.status]) return known[err.status];
+  if (!err.status) return "Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.";
+  if (err.status >= 500) return "Máy chủ đang gặp sự cố. Thử lại sau ít phút.";
+  return "Chưa thực hiện được. Thử lại sau ít phút.";
+}
+const docMessage = (err) =>
+  err.status === 404
+    ? "Tài liệu này không còn nữa. Tải lại trang để cập nhật danh sách."
+    : err.status && err.status < 500
+      ? docErrorText(err.message)
+      : serverMessage(err);
+
 async function submitSubject(e) {
   e.preventDefault();
+  const form = e.currentTarget;
   const btn = e.submitter;
-  setBusy(btn, true);
-  const fd = new FormData(e.currentTarget);
+  const fd = new FormData(form);
   const payload = {
-    name: fd.get("name"),
-    description: fd.get("description") || null,
+    name: fd.get("name").trim(),
+    description: fd.get("description").trim() || null,
     color_hex: fd.get("color_hex") || null,
   };
+  if (!payload.name) {
+    fieldError(form, "name", "Nhập tên môn học");
+    form.elements.name.focus();
+    return;
+  }
+  setBusy(btn, true, "Đang lưu…");
   try {
-    const id = e.currentTarget.dataset.id;
+    const id = form.dataset.id;
     if (id) await api.updateSubject(id, payload);
     else await api.createSubject(payload);
     closeModal();
-    toast("Đã lưu môn học", "success");
+    toast(id ? "Đã lưu thay đổi" : `Đã tạo môn ${payload.name}`, "success");
     render();
   } catch (err) {
-    toast(err.message, "danger");
     setBusy(btn, false);
+    if (err.status === 409) {
+      fieldError(form, "name", "Bạn đã có môn học tên này. Hãy đặt tên khác.");
+      form.elements.name.focus();
+    } else
+      formError(
+        form,
+        serverMessage(err, {
+          404: "Môn học này không còn nữa. Tải lại trang để cập nhật danh sách.",
+          422: "Tên hoặc màu bìa chưa hợp lệ. Tên dài tối đa 150 ký tự.",
+        }),
+      );
   }
 }
 async function deleteSubject(e) {
@@ -529,7 +576,7 @@ async function deleteSubject(e) {
     ?.querySelector("h3")?.textContent;
   const ok = await confirmModal({
     title: name ? `Xóa môn ${name}?` : "Xóa môn học này?",
-    text: "Môn học sẽ bị xóa khỏi danh sách của bạn. Không thể hoàn tác thao tác này.",
+    text: "Tài liệu, quiz, bộ thẻ, hội thoại và kế hoạch của môn vẫn được giữ, nhưng không còn gắn với môn này. Dữ liệu mức nắm vững và tiến độ của môn sẽ bị xóa. Không thể hoàn tác.",
     confirmLabel: "Xóa môn học",
   });
   if (!ok) return;
@@ -538,62 +585,93 @@ async function deleteSubject(e) {
     toast("Đã xóa môn học", "success");
     render();
   } catch (err) {
-    toast(err.message, "danger");
+    toast(
+      serverMessage(err, { 404: "Môn học này đã được xóa trước đó." }),
+      "danger",
+    );
+    if (err.status === 404) render();
   }
 }
 async function submitUpload(e) {
   e.preventDefault();
+  const form = e.currentTarget;
   const btn = e.submitter;
-  setBusy(btn, true, "Đang upload…");
-  const fd = new FormData(e.currentTarget);
+  const fd = new FormData(form);
   const file = fd.get("file");
+  if (!file?.name) {
+    fieldError(form, "file", "Chọn một tệp để tải lên");
+    form.elements.file.focus();
+    return;
+  }
+  const processNow = fd.get("process_now") === "on";
+  setBusy(btn, true, processNow ? "Đang tải lên và xử lý…" : "Đang tải lên…");
   try {
     const doc = await api.uploadDocument({
       file,
       subject_id: fd.get("subject_id") || null,
-      process_now: fd.get("process_now") === "on",
+      process_now: processNow,
     });
     closeModal();
-    toast(`Upload thành công: ${doc.original_name}`, "success");
+    toast(`Đã tải lên ${doc.original_name}`, "success");
     render();
   } catch (err) {
-    toast(err.message, "danger");
+    // Tệp đã được lưu, chỉ bước xử lý bị lỗi: đóng form để không tải lên lần hai
+    if (err.status === 422 && /processing failed/i.test(err.message)) {
+      closeModal();
+      toast(
+        `Đã lưu ${file.name} nhưng chưa xử lý được. ${docErrorText(err.message)}`,
+        "warning",
+        8000,
+      );
+      render();
+      return;
+    }
     setBusy(btn, false);
+    if ([400, 413].includes(err.status)) fieldError(form, "file", docMessage(err));
+    else formError(form, docMessage(err));
   }
 }
-async function processDoc(e) {
-  const btn = e.currentTarget;
-  setBusy(btn, true, "Processing…");
+
+// Xử lý có thể mất vài phút. Nếu trong lúc chờ người dùng đã đóng hộp thoại
+// hoặc sang trang khác thì không đóng hay vẽ lại thứ họ đang xem.
+async function runDocAction(btn, id, busyLabel, action) {
+  const route = currentRoute();
+  const inModal = Boolean(btn.closest("#modal-root"));
+  setBusy(btn, true, busyLabel);
   try {
-    const id = Number(btn.dataset.processDoc);
+    toast(await action(), "success");
+    if (inModal && btn.isConnected) closeModal();
+  } catch (err) {
+    const message = docMessage(err);
+    setBusy(btn, false);
+    if (inModal && btn.isConnected) {
+      // Mở lại chi tiết để thấy trạng thái mới, kèm lý do ngay trong hộp thoại
+      await openDocument(id)
+        .then(bindModalEvents)
+        .catch(() => {});
+      const box = document.querySelector("#modal-root .modal-doc");
+      const shown = box?.querySelector(".form-error:not([hidden])");
+      if (box && shown?.textContent !== message) formError(box, message);
+    } else toast(message, "danger", 6000);
+  }
+  // Xử lý hỏng cũng làm đổi trạng thái tài liệu nên vẫn phải tải lại danh sách
+  if (currentRoute() === route) render();
+}
+function processDoc(e) {
+  const id = Number(e.currentTarget.dataset.processDoc);
+  return runDocAction(e.currentTarget, id, "Đang xử lý…", async () => {
     const r = await api.processDocument(id);
-    toast(
-      `READY · ${r.chunks_created} chunks · ${r.embeddings_created} embeddings`,
-      "success",
-    );
-    closeModal();
-    render();
-  } catch (err) {
-    toast(err.message, "danger");
-    setBusy(btn, false);
-  }
+    return `Đã xử lý xong, có ${r.chunks_created} đoạn trích`;
+  });
 }
-async function embedDoc(e) {
-  const btn = e.currentTarget;
-  setBusy(btn, true, "Embedding…");
-  try {
-    const id = Number(btn.dataset.embedDoc);
+function embedDoc(e) {
+  const id = Number(e.currentTarget.dataset.embedDoc);
+  return runDocAction(e.currentTarget, id, "Đang tạo chỉ mục…", async () => {
     const r = await api.embedDocument(id, false);
-    toast(
-      `Đã tạo ${r.embeddings_created} embeddings (${r.embedding_model})`,
-      "success",
-    );
-    closeModal();
-    render();
-  } catch (err) {
-    toast(err.message, "danger");
-    setBusy(btn, false);
-  }
+    return r.embeddings_created
+      ? `Đã tạo chỉ mục cho ${r.embeddings_created} đoạn trích`
+      : "Chỉ mục đã đầy đủ, không cần tạo thêm";
+  });
 }
 async function deleteDoc(e) {
   const id = Number(e.currentTarget.dataset.deleteDoc);
@@ -602,7 +680,7 @@ async function deleteDoc(e) {
     ?.querySelector(".doc-name strong")?.textContent;
   const ok = await confirmModal({
     title: name ? `Xóa ${name}?` : "Xóa tài liệu này?",
-    text: "Tài liệu sẽ bị xóa khỏi thư viện của bạn. Không thể hoàn tác thao tác này.",
+    text: "Tệp và các đoạn trích sẽ bị xóa khỏi thư viện của bạn. Không thể hoàn tác.",
     confirmLabel: "Xóa tài liệu",
   });
   if (!ok) return;
@@ -611,7 +689,8 @@ async function deleteDoc(e) {
     toast("Đã xóa tài liệu", "success");
     render();
   } catch (err) {
-    toast(err.message, "danger");
+    toast(docMessage(err), "danger");
+    if (err.status === 404) render();
   }
 }
 

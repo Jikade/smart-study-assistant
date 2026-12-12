@@ -22,6 +22,7 @@ export const icons = {
   edit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 1-4L16 5l3 3L8 19zM14 7l3 3"/></svg>',
   spark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2 6.500 6.500 2.500-6.500 2.500-2 6.500-2-6.500L3.500 12 10 9.500z"/></svg>',
   close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.500 12a7.500 7.500 0 1 1-2.200-5.300L20 9.400M20 4.500v4.900h-4.900"/></svg>',
   arrow: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>',
   info: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><path d="M12 11v5M12 7.800v.1"/></svg>',
 };
@@ -35,7 +36,7 @@ export function brand() {
 // Chữ hiển thị cho các giá trị thô của backend. Cột thứ hai là icon, chỉ có ở trạng thái.
 const LABELS = {
   READY: ['Sẵn sàng', 'check'],
-  UPLOADED: ['Đã tải lên', 'circle'],
+  UPLOADED: ['Mới tải lên', 'circle'],
   PROCESSING: ['Đang xử lý', 'clock'],
   RUNNING: ['Đang chạy', 'clock'],
   SUCCEEDED: ['Thành công', 'check'],
@@ -198,7 +199,7 @@ export function initTilt(root=document) {
     if (card.dataset.tiltBound) return;
     card.dataset.tiltBound = '1';
     card.addEventListener('pointermove', e => {
-      if (matchMedia('(pointer: coarse)').matches) return;
+      if (matchMedia('(pointer: coarse), (prefers-reduced-motion: reduce)').matches) return;
       const r = card.getBoundingClientRect();
       const x = (e.clientX-r.left)/r.width-.5, y=(e.clientY-r.top)/r.height-.5;
       card.style.transform = `perspective(900px) rotateX(${-y*5}deg) rotateY(${x*6}deg) translateY(-3px)`;

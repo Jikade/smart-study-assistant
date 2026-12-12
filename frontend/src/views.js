@@ -10,7 +10,7 @@ const nav = [
 ];
 
 function routeTo(path){ location.hash = `#${path.startsWith('/')?path:`/${path}`}`; }
-function pageHeader(kicker,title,desc,actions=''){ return `<section class="page-heading reveal"><div><span class="eyebrow">${esc(kicker)}</span><h1>${title}</h1><p>${esc(desc)}</p></div>${actions?`<div class="heading-actions">${actions}</div>`:''}</section>`; }
+function pageHeader(kicker,title,desc,actions=''){ return `<section class="page-heading reveal"><div>${kicker?`<span class="eyebrow">${esc(kicker)}</span>`:''}<h1>${title}</h1><p>${esc(desc)}</p></div>${actions?`<div class="heading-actions">${actions}</div>`:''}</section>`; }
 function surface(inner, cls=''){ return `<div class="surface ${cls}">${inner}</div>`; }
 function statusTone(status=''){ const s=String(status).toUpperCase(); if(['READY','ACTIVE','PUBLISHED','COMPLETED','STRONG','SUCCEEDED'].includes(s))return'success'; if(['FAILED','WEAK','REMOVED'].includes(s))return'danger'; if(['PROCESSING','RUNNING','DEVELOPING','IN_PROGRESS'].includes(s))return'warning'; return'neutral'; }
 // Môn chưa chọn màu thì dùng màu đất nung. #b8ff5a là mặc định cũ mà form từng tự điền, nên cũng coi như chưa chọn.
@@ -271,9 +271,71 @@ export async function dashboard(){
   return {html,topAction,scene:{papers,subjects,gami}};
 }
 
-export async function subjectsView(){ const r=await api.listSubjects({limit:100,offset:0}); return `${pageHeader('Môn học','Tổ chức kiến thức theo ngữ cảnh.','Mỗi môn học là một không gian độc lập cho tài liệu, quiz, chat và analytics.',button('Tạo môn học',{iconName:'plus',attrs:'data-create-subject'}))}${r.items.length?`<div class="card-grid">${r.items.map(s=>`<article class="surface subject-card reveal" data-tilt><div class="subject-cover" style="--subject:${subjectColor(s)}"><span>${esc(s.name.slice(0,2).toUpperCase())}</span></div><div class="subject-card-body"><div class="row-between"><h3>${esc(s.name)}</h3>${badge(s.is_archived?'Archived':'Active',s.is_archived?'neutral':'success')}</div><p>${esc(s.description||'Chưa có mô tả.')}</p><div class="card-actions"><button class="btn btn-soft" data-open-subject="${s.id}">Mở</button><button class="icon-btn" data-edit-subject='${esc(JSON.stringify(s))}' title="Chỉnh sửa" aria-label="Chỉnh sửa">${icon('edit')}</button><button class="icon-btn danger" data-delete-subject="${s.id}" title="Xóa" aria-label="Xóa">${icon('trash')}</button></div></div></article>`).join('')}</div>`:emptyState('Chưa có môn học','Tạo môn học đầu tiên để bắt đầu.',button('Tạo môn học',{attrs:'data-create-subject'}))}`; }
+/* ── Môn học: mỗi môn là một cuốn vở bọc bìa, thông tin nằm trên nhãn vở ── */
+export async function subjectsView(){
+  const r=await api.listSubjects({limit:100,offset:0});
+  const create=button('Tạo môn học',{iconName:'plus',attrs:'data-create-subject'});
+  return `${pageHeader('','Môn học','Gom tài liệu, quiz và kế hoạch học theo từng môn.',r.items.length?create:'')}${r.items.length
+    ?`<ul class="notebooks">${r.items.map(notebook).join('')}</ul>`
+    :`<div class="paper-empty">${emptyState('Chưa có môn học nào','Tạo môn đầu tiên, sau đó gắn tài liệu và quiz vào môn đó.',create)}</div>`}`;
+}
 
-export async function documentsView(){ const r=await api.listDocuments({limit:100,offset:0}); return `${pageHeader('Thư viện','Tài liệu là nguồn sự thật.','Quản lý file, xử lý chunk và embedding trước khi dùng cho RAG/quiz.',button('Upload tài liệu',{iconName:'plus',attrs:'data-upload-document'}))}${surface(`<div class="table-wrap"><table><thead><tr><th>Tài liệu</th><th>Trạng thái</th><th>Kích thước</th><th>Trang</th><th>Cập nhật</th><th></th></tr></thead><tbody>${r.items.map(d=>`<tr><td><div class="doc-name"><span class="file-chip">${esc((d.file_extension||'file').replace('.','').toUpperCase())}</span><div><strong>${esc(d.original_name)}</strong><small>${esc(d.mime_type||'')}</small></div></div></td><td>${badge(d.status,statusTone(d.status))}</td><td>${fmtBytes(d.file_size_bytes)}</td><td>${d.page_count??'—'}</td><td>${fmtDate(d.updated_at,true)}</td><td><div class="table-actions"><button class="icon-btn" title="Xem" aria-label="Xem" data-doc-id="${d.id}">${icon('arrow')}</button><button class="icon-btn" title="Xử lý tài liệu" aria-label="Xử lý tài liệu" data-process-doc="${d.id}">${icon('spark')}</button><button class="icon-btn danger" data-delete-doc="${d.id}" title="Xóa" aria-label="Xóa">${icon('trash')}</button></div></td></tr>`).join('')}</tbody></table></div>`,'reveal')}`; }
+function notebook(s){
+  return `<li class="reveal"><article class="subject-card" data-tilt style="--c:${subjectColor(s)}"><div class="book-label">
+      ${s.is_archived?badge('ARCHIVED'):''}<h3 title="${esc(s.name)}">${esc(s.name)}</h3><p>${esc(s.description||'Chưa có mô tả.')}</p>
+      <div class="card-actions"><button class="btn btn-soft btn-sm" data-open-subject="${s.id}" aria-label="Xem phân tích môn ${esc(s.name)}">Xem phân tích</button><button class="icon-btn" data-edit-subject='${esc(JSON.stringify(s))}' title="Sửa môn học" aria-label="Sửa môn ${esc(s.name)}">${icon('edit')}</button><button class="icon-btn danger" data-delete-subject="${s.id}" title="Xóa môn học" aria-label="Xóa môn ${esc(s.name)}">${icon('trash')}</button></div>
+    </div></article></li>`;
+}
+
+/* ── Tài liệu: một tập hồ sơ, mỗi dòng là một tờ giấy; trên điện thoại mỗi dòng thành một thẻ ── */
+const GENERIC_DOC_ERROR='Không xử lý được tài liệu này. Thử xử lý lại, nếu vẫn lỗi hãy tải lên một bản khác.';
+const DOC_ERRORS=[
+  [/no readable text/i,'Không đọc được chữ trong tệp. Hãy thử bản có chữ chọn được hoặc bản quét rõ nét hơn.'],
+  [/ocr failed at pdf page (\d+)/i,m=>`Không nhận dạng được chữ ở trang ${m[1]}. Hãy thử bản quét rõ nét hơn.`],
+  [/tesseract|\bocr\b/i,'Không nhận dạng được chữ trong bản quét. Hãy thử bản quét rõ nét hơn.'],
+  [/unsupported (file type|extension)/i,'Chỉ nhận tệp PDF, DOCX, TXT hoặc MD.'],
+  [/exceeds (\d+) ?MB/i,m=>`Tệp lớn hơn ${m[1]} MB. Hãy tách nhỏ hoặc nén tệp rồi tải lại.`],
+  [/encrypt|password/i,'Tệp đang đặt mật khẩu. Hãy gỡ mật khẩu rồi tải lên lại.'],
+  [/must be ready/i,'Tài liệu cần được xử lý xong trước khi tạo chỉ mục.'],
+  [/no chunks/i,'Tài liệu chưa có đoạn trích nào. Hãy bấm Xử lý trước.'],
+  [/not configured/i,'Máy chủ chưa cài mô hình AI để tạo chỉ mục. Hãy báo người quản trị.'],
+  [/timed? ?out/i,'Máy chủ AI phản hồi quá lâu. Thử lại sau ít phút.'],
+  [/cannot connect|connection|ollama|embedding/i,'Máy chủ AI đang không phản hồi. Thử lại sau ít phút.'],
+];
+// Đổi lỗi kỹ thuật của máy chủ thành câu người học hiểu được. Câu đã là tiếng Việt thì giữ nguyên.
+export function docErrorText(raw=''){
+  const text=String(raw);
+  for(const [pattern,message] of DOC_ERRORS){ const m=text.match(pattern); if(m) return typeof message==='string'?message:message(m); }
+  return /[ăâđêôơưạảấầẩậắằẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i.test(text)?text:GENERIC_DOC_ERROR;
+}
+const isFailed=d=>String(d.status).toUpperCase()==='FAILED';
+const docExt=d=>esc((d.file_extension||d.original_name?.split('.').pop()||'tệp').replace('.','').slice(0,4).toUpperCase());
+// Cho phép xuống dòng sau gạch nối, để tên tệp dài không bị cắt giữa chữ
+const softName=name=>esc(name).replace(/[_-]/g,'$&<wbr>');
+
+export async function documentsView(){
+  // Tên môn chỉ là thông tin phụ: không tải được thì danh sách tài liệu vẫn hiện
+  const [r,subjects]=await Promise.all([api.listDocuments({limit:100,offset:0}),getSubjects().catch(()=>[])]);
+  const upload=button('Tải tài liệu lên',{iconName:'plus',attrs:'data-upload-document'});
+  const head=pageHeader('','Tài liệu','Tải giáo trình, bài giảng lên để hỏi đáp và tạo quiz, flashcard từ đó.',r.items.length?upload:'');
+  if(!r.items.length) return `${head}<div class="paper-empty">${emptyState('Chưa có tài liệu nào','Tải lên một tệp PDF, DOCX hoặc TXT để bắt đầu.',upload)}</div>`;
+  const byId=new Map(subjects.map(s=>[s.id,s]));
+  const failed=r.items.filter(isFailed).length;
+  return `${head}<section class="folder reveal" aria-label="Danh sách tài liệu"><p class="folder-tab">${r.total??r.items.length} tài liệu${failed?`, ${failed} bị lỗi`:''}</p>
+    <table class="doc-table" role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader">Tên tài liệu</th><th role="columnheader">Trạng thái</th><th role="columnheader">Kích thước</th><th role="columnheader">Số trang</th><th role="columnheader">Cập nhật</th><th role="columnheader"><span class="sr-only">Thao tác</span></th></tr></thead><tbody role="rowgroup">${r.items.map(d=>docRow(d,byId.get(d.subject_id))).join('')}</tbody></table></section>`;
+}
+
+function docRow(d,subject){
+  const name=esc(d.original_name), status=String(d.status).toUpperCase();
+  // Tài liệu chưa dùng được thì nút xử lý có chữ, vì đó là việc cần làm tiếp
+  const todo={UPLOADED:'Xử lý',FAILED:'Xử lý lại'}[status];
+  const process=todo
+    ?`<button class="btn btn-soft btn-sm" data-process-doc="${d.id}" aria-label="${todo} ${name}">${todo}</button>`
+    :`<button class="icon-btn" title="Xử lý lại" aria-label="Xử lý lại ${name}" data-process-doc="${d.id}">${icon('refresh')}</button>`;
+  return `<tr role="row"><td role="cell"><div class="doc-name"><span class="file-chip" aria-hidden="true">${docExt(d)}</span><div><strong title="${name}">${softName(d.original_name)}</strong>${subject?`<small><i style="--c:${subjectColor(subject)}"></i>${esc(subject.name)}</small>`:'<small>Chưa gắn môn học</small>'}${d.processing_error||isFailed(d)?`<p class="doc-error">${esc(docErrorText(d.processing_error))}</p>`:''}</div></div></td>
+    <td role="cell">${badge(d.status,statusTone(d.status))}</td><td role="cell" data-label="Kích thước">${fmtBytes(d.file_size_bytes)}</td><td role="cell" data-label="Số trang"${d.page_count?'':' class="no-pages"'}>${d.page_count||'—'}</td><td role="cell" data-label="Cập nhật">${fmtDate(d.updated_at)}</td>
+    <td role="cell"><div class="table-actions">${process}<button class="icon-btn" title="Xem chi tiết" aria-label="Xem chi tiết ${name}" data-doc-id="${d.id}">${icon('arrow')}</button><button class="icon-btn danger" data-delete-doc="${d.id}" title="Xóa tài liệu" aria-label="Xóa ${name}">${icon('trash')}</button></div></td></tr>`;
+}
 
 export async function chatView(){ const convos=await api.listConversations(50); return `${pageHeader('AI Chat','Hỏi từ chính tài liệu của bạn.','Câu trả lời RAG đi kèm citations để bạn truy về chunk nguồn.',button('Cuộc trò chuyện mới',{iconName:'plus',attrs:'data-new-conversation'}))}<div class="chat-layout"><aside class="surface conversation-list reveal"><h3>Cuộc trò chuyện</h3>${convos.length?convos.map(c=>`<button class="conversation-item" data-conversation="${c.id}"><span>${icon('chat')}</span><div><strong>${esc(c.title||`Conversation #${c.id}`)}</strong><small>${fmtDate(c.updated_at,true)}</small></div></button>`).join(''):'<p class="muted">Chưa có cuộc trò chuyện.</p>'}</aside><section class="surface chat-panel reveal" id="chat-panel">${emptyState('Chọn một cuộc trò chuyện','Hoặc tạo mới để bắt đầu hỏi tài liệu.')}</section></div>`; }
 
@@ -379,7 +441,25 @@ export async function profileView(){ const user=await api.me(); return `${pageHe
 export function developerView(){ const groups=Object.groupBy?Object.groupBy(ENDPOINT_CATALOG,x=>x[3]):ENDPOINT_CATALOG.reduce((a,x)=>((a[x[3]]??=[]).push(x),a),{}); return `${pageHeader('Developer','Endpoint coverage map.','62 endpoint /api/v1 được API client frontend khai báo và có thể theo dõi từ đây.')}<div class="endpoint-summary reveal"><strong>${ENDPOINT_CATALOG.length}</strong><span>endpoint mapped</span><code>${esc(api.baseUrl)}</code></div>${Object.entries(groups).map(([g,items])=>surface(`<div class="surface-head"><div><span class="eyebrow">Module</span><h3>${esc(g)}</h3></div><span>${items.length} routes</span></div><div class="endpoint-list">${items.map(([m,p,a])=>`<div><span class="method method-${m.toLowerCase()}">${m}</span><code>${esc(p)}</code>${a?badge('JWT','neutral'):badge('Public','success')}</div>`).join('')}</div>`,'reveal endpoint-group')).join('')}`; }
 
 // Detail renderers
-export async function openDocument(id){ const [doc,chunks]=await Promise.all([api.getDocument(id),api.documentChunks(id).catch(()=>[])]); modal({title:doc.original_name,wide:true,body:`<div class="detail-meta">${badge(doc.status,statusTone(doc.status))}<span>${fmtBytes(doc.file_size_bytes)}</span><span>${doc.page_count??'—'} trang</span><span>${esc(doc.mime_type||'')}</span></div>${doc.processing_error?`<div class="error-box">${esc(doc.processing_error)}</div>`:''}<h3>Active chunks (${chunks.length})</h3><div class="chunk-list">${chunks.map(c=>`<article><div><b>#${c.chunk_index}</b><span>${c.char_count??c.content.length} chars</span>${c.page_start?`<span>p.${c.page_start}${c.page_end&&c.page_end!==c.page_start?`–${c.page_end}`:''}</span>`:''}</div><p>${esc(c.content)}</p></article>`).join('')||'<p class="muted">Chưa có chunk. Hãy process tài liệu.</p>'}</div>`,actions:`${button('Process',{variant:'soft',attrs:`data-process-doc="${id}"`})}${button('Embed',{attrs:`data-embed-doc="${id}"`})}` ,wide:true}); }
+const DOC_NEXT={
+  UPLOADED:'Tài liệu chưa được xử lý. Bấm Xử lý để AI đọc tệp và tách thành các đoạn trích.',
+  PROCESSING:'AI đang đọc tệp. Việc này có thể mất vài phút, bạn cứ đóng hộp này và quay lại sau.',
+};
+export async function openDocument(id){
+  const [doc,chunks]=await Promise.all([api.getDocument(id),api.documentChunks(id).catch(()=>null)]);
+  const status=String(doc.status).toUpperCase(), ready=status==='READY';
+  const notice=doc.processing_error||isFailed(doc)
+    ?`<p class="form-error">${icon('alert')}<span>${esc(docErrorText(doc.processing_error))}</span></p>`
+    :DOC_NEXT[status]?`<p class="doc-next">${DOC_NEXT[status]}</p>`:'';
+  const excerpts=chunks===null?'<p class="muted">Không tải được đoạn trích. Đóng hộp này rồi mở lại để thử lần nữa.</p>'
+    :chunks.length?`<div class="chunk-list">${chunks.map((c,i)=>`<article><div><b>Đoạn ${i+1}</b>${c.page_start?`<span>Trang ${c.page_start}${c.page_end&&c.page_end!==c.page_start?`–${c.page_end}`:''}</span>`:''}<span>${(c.char_count??c.content.length).toLocaleString('vi-VN')} ký tự</span></div><p>${esc(c.content)}</p></article>`).join('')}</div>`
+    :'<p class="muted">Chưa có đoạn trích. Đoạn trích xuất hiện sau khi tài liệu được xử lý.</p>';
+  const again=ready||isFailed(doc)?'Xử lý lại':'Xử lý';
+  const root=modal({title:doc.original_name,wide:true,cls:'modal-doc',
+    body:`<p class="form-error" data-form-error role="alert" hidden></p><div class="detail-meta">${badge(doc.status,statusTone(doc.status))}<span>${fmtBytes(doc.file_size_bytes)}</span>${doc.page_count?`<span>${doc.page_count} trang</span>`:''}<span>Cập nhật ${fmtDate(doc.updated_at,true)}</span></div>${notice}<h3>Đoạn trích${chunks?.length?` (${chunks.length})`:''}</h3>${excerpts}`,
+    actions:`${ready?'<p class="doc-hint">Chỉ mục giúp AI Chat và quiz tìm đúng đoạn trong tài liệu.</p>':''}${button(again,{variant:ready?'soft':'primary',attrs:`data-process-doc="${id}"`})}${button('Tạo chỉ mục AI',{variant:ready?'primary':'soft',attrs:`data-embed-doc="${id}"${ready?'':' disabled title="Cần xử lý tài liệu trước"'}`})}`});
+  root.querySelector('#modal-title').innerHTML=softName(doc.original_name);
+}
 
 export async function openConversation(id){ const panel=document.getElementById('chat-panel'); if(!panel)return; const msgs=await api.messages(id); panel.innerHTML=`<div class="chat-messages" data-chat-messages>${msgs.map(m=>`<div class="message ${m.role.toLowerCase()}"><div class="message-role">${m.role==='ASSISTANT'?'AI':'Bạn'}</div><div class="bubble">${esc(m.content)}</div><small>${m.model_name?esc(m.model_name)+' · ':''}${fmtDate(m.created_at,true)}</small></div>`).join('')}</div><form class="chat-composer" data-chat-form="${id}"><textarea name="question" class="input" rows="2" required placeholder="Hỏi về tài liệu trong cuộc trò chuyện…"></textarea><input type="number" name="top_k" min="1" max="20" value="5" title="Top K"><button class="btn btn-primary" type="submit">Gửi ${icon('arrow')}</button></form>`; panel.querySelector('[data-chat-messages]')?.scrollTo(0,999999); }
 
@@ -394,8 +474,42 @@ export async function reviewDue(){ const cards=await api.dueCards(100); if(!card
 export async function openPlan(id,{onClose}={}){ const p=await api.getStudyPlan(id); modal({title:p.title,wide:true,onClose,body:`<div class="detail-meta">${badge(p.status,statusTone(p.status))}<span>${fmtDate(p.start_date)} → ${fmtDate(p.exam_date)}</span><span>${p.daily_minutes} phút/ngày</span></div><div class="task-list">${p.tasks.map(t=>`<article class="task-row ${t.status==='COMPLETED'?'done':''}"><div><span class="task-date">${fmtDate(t.task_date)}</span><h4>${esc(t.title)}</h4><p>${esc(t.description||'')}</p></div><select class="input task-status" data-task="${t.id}"><option ${t.status==='PENDING'?'selected':''}>PENDING</option><option ${t.status==='IN_PROGRESS'?'selected':''}>IN_PROGRESS</option><option ${t.status==='COMPLETED'?'selected':''}>COMPLETED</option><option ${t.status==='SKIPPED'?'selected':''}>SKIPPED</option></select></article>`).join('')}</div>`}); }
 
 // Form modal factories
-export async function createSubjectModal(subject=null){ modal({title:subject?'Chỉnh sửa môn học':'Tạo môn học',body:`<form id="subject-form" data-id="${subject?.id||''}" class="stack-form"><label>Tên<input class="input" name="name" required value="${esc(subject?.name||'')}"></label><label>Mô tả<textarea class="input" name="description" rows="3">${esc(subject?.description||'')}</textarea></label><label>Màu<input class="input color-input" name="color_hex" type="color" value="${subjectColor(subject)}"></label><button class="btn btn-primary" type="submit">Lưu môn học</button></form>`}); }
-export async function uploadModal(){ modal({title:'Upload tài liệu',body:`<form id="upload-form" class="stack-form"><label>File<input class="input" name="file" type="file" accept=".pdf,.docx,.txt" required></label><label>Môn học${await subjectSelect()}</label><label class="switch-row"><input type="checkbox" name="process_now" checked><span>Process ngay sau upload</span></label><button class="btn btn-primary" type="submit">Upload</button><div class="upload-progress" data-upload-progress><i></i></div></form>`}); }
+const COVER_COLORS=[['#C8643B','Đất nung'],['#E3A93C','Mật ong'],['#78967A','Xô thơm'],['#3C5A40','Xanh rêu'],['#4F7183','Xanh khói'],['#8A5A73','Mận chín'],['#B84A3A','Đỏ gạch']];
+export async function createSubjectModal(subject=null){
+  const color=subjectColor(subject);
+  const root=modal({title:subject?'Sửa môn học':'Tạo môn học',body:`<form id="subject-form" data-id="${subject?.id||''}" class="stack-form" novalidate>
+    <div class="cover-preview" style="--c:${color}" aria-hidden="true"><b>${esc(subject?.name||'Tên môn học')}</b></div>
+    <div class="field"><label for="subject-name">Tên môn học</label><input class="input" id="subject-name" name="name" required maxlength="150" placeholder="Ví dụ: Lịch sử Việt Nam" aria-describedby="subject-name-msg" value="${esc(subject?.name||'')}"><p class="field-msg" id="subject-name-msg" data-hint=""></p></div>
+    <label>Mô tả<textarea class="input" name="description" rows="3" placeholder="Không bắt buộc">${esc(subject?.description||'')}</textarea></label>
+    <div class="field"><label for="subject-color">Màu bìa</label><div class="cover-colors">${COVER_COLORS.map(([hex,label])=>`<button type="button" data-cover="${hex}" style="--c:${hex}" title="${label}" aria-label="Màu ${label}" aria-pressed="${hex===color.toUpperCase()}"></button>`).join('')}<input class="input color-input" id="subject-color" name="color_hex" type="color" value="${color}" title="Chọn màu khác"></div></div>
+    <p class="form-error" data-form-error role="alert" hidden></p>
+    <button class="btn btn-primary btn-block" type="submit">${subject?'Lưu thay đổi':'Tạo môn học'}</button></form>`});
+  const form=root.querySelector('#subject-form'), preview=root.querySelector('.cover-preview'), {name,color_hex}=form.elements;
+  const sync=()=>{
+    preview.style.setProperty('--c',color_hex.value);
+    preview.firstElementChild.textContent=name.value.trim()||'Tên môn học';
+    root.querySelectorAll('[data-cover]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.cover.toLowerCase()===color_hex.value.toLowerCase()));
+  };
+  form.addEventListener('input',sync);
+  root.querySelectorAll('[data-cover]').forEach(b=>b.addEventListener('click',()=>{ color_hex.value=b.dataset.cover; sync(); }));
+  name.focus();
+}
+
+export async function uploadModal(){
+  const root=modal({title:'Tải tài liệu lên',body:`<form id="upload-form" class="stack-form" novalidate>
+    <div class="field"><label class="drop" for="upload-file">${icon('file')}<b data-file-name>Chọn tệp hoặc kéo thả vào đây</b><small data-file-note>PDF, DOCX, TXT hoặc MD</small><input id="upload-file" name="file" type="file" accept=".pdf,.docx,.txt,.md" required aria-describedby="upload-file-msg"></label><p class="field-msg" id="upload-file-msg" data-hint=""></p></div>
+    <label>Môn học${await subjectSelect()}</label>
+    <label class="switch-row"><input type="checkbox" name="process_now" checked><span>Xử lý ngay sau khi tải lên</span></label>
+    <p class="form-error" data-form-error role="alert" hidden></p>
+    <button class="btn btn-primary btn-block" type="submit">Tải lên</button><div class="upload-progress" data-upload-progress><i></i></div></form>`});
+  const input=root.querySelector('#upload-file');
+  input.addEventListener('change',()=>{
+    const file=input.files[0];
+    root.querySelector('.drop').classList.toggle('has-file',Boolean(file));
+    root.querySelector('[data-file-name]').textContent=file?.name||'Chọn tệp hoặc kéo thả vào đây';
+    root.querySelector('[data-file-note]').textContent=file?`${fmtBytes(file.size)}. Bấm để chọn tệp khác`:'PDF, DOCX, TXT hoặc MD';
+  });
+}
 export async function conversationModal(){ const docs=await api.listDocuments({limit:100,offset:0}); modal({title:'Cuộc trò chuyện mới',body:`<form id="conversation-form" class="stack-form"><label>Tiêu đề<input class="input" name="title" placeholder="Ôn tập chương 1"></label><label>Môn học${await subjectSelect()}</label><label>Tài liệu liên quan<select class="input" name="document_ids" multiple size="6">${docs.items.map(d=>`<option value="${d.id}">${esc(d.original_name)}</option>`).join('')}</select><small>Giữ Ctrl/Cmd để chọn nhiều file.</small></label><button class="btn btn-primary" type="submit">Tạo cuộc trò chuyện</button></form>`}); }
 async function readyDocumentMultiSelect(name='document_ids'){
   const result=await api.listDocuments({limit:100,offset:0});
