@@ -25,6 +25,7 @@ import {
   generatePlanModal,
   publishCommunityModal,
   exportModal,
+  exportErrorText,
   openDocument,
   docErrorText,
   openConversation,
@@ -311,13 +312,21 @@ function bindEvents() {
   on("[data-save-post]", "click", communitySave);
   on("[data-fork-post]", "click", communityFork);
   on("[data-create-export]", "click", () =>
-    exportModal().then(bindModalEvents),
+    exportModal()
+      .then(bindModalEvents)
+      .catch((err) => toast(serverMessage(err), "danger")),
   );
   on("[data-download-export]", "click", downloadExport);
   on("[data-read-notif]", "click", markRead);
 
   const profile = document.getElementById("profile-form");
-  if (profile) profile.addEventListener("submit", saveProfile);
+  if (profile) {
+    profile.addEventListener("submit", saveProfile);
+    profile.addEventListener("input", (e) => {
+      fieldError(profile, e.target.name, "");
+      formError(profile, "");
+    });
+  }
 }
 
 function bindModalEvents() {
@@ -363,6 +372,7 @@ function bindModalEvents() {
     "manual-quiz-form",
     "generate-deck-form",
     "generate-plan-form",
+    "export-form",
   ]) {
     const form = document.getElementById(id);
     form?.addEventListener("input", (e) => {
@@ -1510,65 +1520,98 @@ async function downloadExport(e) {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setBusy(btn, false);
+    toast(`Đã tải ${filename}`, "success");
   } catch (err) {
-    toast(err.message, "danger");
-    setBusy(btn, false);
+    toast(
+      serverMessage(err, {
+        404: "Tệp này không còn trên máy chủ. Hãy tạo lại bản xuất.",
+        409: "Tệp chưa tạo xong. Chờ một lát rồi tải lại trang.",
+      }),
+      "danger",
+      6000,
+    );
   }
+  setBusy(btn, false);
 }
 async function submitExport(e) {
   e.preventDefault();
+  const form = e.currentTarget;
   const btn = e.submitter;
-  setBusy(btn, true, "Đang xuất…");
-  const fd = new FormData(e.currentTarget);
+  const fd = new FormData(form);
   const [resource_type, rawId] = String(fd.get("resource") || "").split(":");
   const resource_id = Number(rawId);
   if (!resource_type || !resource_id) {
-    toast("Hãy chọn tài nguyên cần xuất", "danger");
-    setBusy(btn, false);
+    formError(form, "Hãy chọn nội dung cần xuất.");
     return;
   }
+  formError(form, "");
+  setBusy(btn, true, "Đang tạo tệp…");
   try {
     await api.createExport({
       resource_type,
       resource_id,
       file_format: fd.get("file_format"),
     });
-    closeModal();
-    toast("Export đã được tạo", "success");
-    render();
+    if (form.isConnected) closeModal();
+    toast("Đã tạo xong, tệp nằm trên cùng trong khay", "success");
+    if (currentRoute() === "/exports") render();
   } catch (err) {
-    toast(err.message, "danger");
+    const message =
+      err.status === 422 ? exportErrorText(err.message) : serverMessage(err);
     setBusy(btn, false);
+    if (form.isConnected) formError(form, message);
+    else toast(message, "danger", 6000);
+    // Tạo hỏng thì backend vẫn lưu một bản ghi lỗi
+    if (err.status === 422 && currentRoute() === "/exports") render();
   }
 }
 async function markRead(e) {
+  const btn = e.currentTarget;
+  setBusy(btn, true, "Đang lưu…");
   try {
-    await api.markNotificationRead(Number(e.currentTarget.dataset.readNotif));
-    render();
+    await api.markNotificationRead(Number(btn.dataset.readNotif));
   } catch (err) {
-    toast(err.message, "danger");
+    toast(
+      serverMessage(err, { 404: "Thông báo này không còn nữa." }),
+      "danger",
+    );
+    setBusy(btn, false);
+    if (err.status !== 404) return;
   }
+  if (currentRoute() === "/notifications") render();
+  else updateTopbarStatus();
 }
 async function saveProfile(e) {
   e.preventDefault();
+  const form = e.currentTarget;
   const btn = e.submitter;
-  setBusy(btn, true);
-  const fd = new FormData(e.currentTarget);
+  const fd = new FormData(form);
+  const value = (name) => fd.get(name).trim();
+  const full_name = value("full_name");
+  const ok = showFieldErrors(form, {
+    full_name: full_name.length < 2 ? AUTH_MESSAGES.full_name : "",
+  });
+  if (!ok) return;
+  formError(form, "");
+  setBusy(btn, true, "Đang lưu…");
   try {
     await api.updateMe({
-      full_name: fd.get("full_name") || undefined,
-      avatar_url: fd.get("avatar_url") || null,
-      timezone: fd.get("timezone") || undefined,
-      locale: fd.get("locale") || undefined,
+      full_name,
+      avatar_url: value("avatar_url") || null,
+      timezone: value("timezone") || undefined,
+      locale: value("locale") || undefined,
     });
     const user = await api.me();
     saveAuth({ ...state.auth, user });
-    toast("Đã lưu hồ sơ và cập nhật avatar", "success");
-    render();
+    toast("Đã lưu hồ sơ", "success");
+    if (currentRoute() === "/profile") render();
   } catch (err) {
-    toast(err.message, "danger");
     setBusy(btn, false);
+    const message = serverMessage(err, {
+      422: "Có thông tin chưa hợp lệ. Kiểm tra lại các ô rồi lưu lần nữa.",
+    });
+    if (form.isConnected) formError(form, message);
+    else toast(`Chưa lưu được hồ sơ. ${message}`, "danger", 6000);
   }
 }
 

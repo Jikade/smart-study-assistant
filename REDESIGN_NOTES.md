@@ -134,6 +134,35 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 - Chia sẻ lại một mục đã có trên bảng thì báo là đã có từ trước. Lý do: backend trả bài cũ, tiêu đề và mô tả mới không được lưu.
 - Lỗi chia sẻ hiện trong form bằng tiếng Việt. Không có quiz hay bộ thẻ nào thì nút Chia sẻ bị khóa.
 
+## Xuất file (chưa commit)
+
+- Gọi thêm `api.listQuizzes`, `api.listDecks`, `api.listStudyPlans` khi mở trang để ghi tên nội dung thay cho mã. Gọi lỗi hoặc nội dung đã bị xóa thì ghi loại và số, ví dụ "Quiz số 12". Lý do: API xuất file chỉ trả loại và mã.
+- Lỗi của backend được đổi sang tiếng Việt bằng `exportErrorText()` trong `views.js`, dùng cho cả danh sách và form. Lỗi lạ thành câu chung.
+- Lỗi tạo tệp hiện trong form. Tạo hỏng (422) thì danh sách phía sau cũng tải lại. Lý do: backend vẫn lưu một bản ghi lỗi.
+- Đóng form trong lúc đang tạo thì việc tạo vẫn chạy, xong có thông báo nhanh, không đóng hộp khác hay vẽ lại trang khác đang mở.
+- Không tải được danh sách nội dung thì bấm "Tạo bản xuất" có báo lỗi. Lý do: trước đây bấm mà không có gì xảy ra.
+- Tải xong có thông báo ghi tên tệp. Tên tệp tải về giữ như cũ.
+- Định dạng là hai ô chọn thay cho `<select>`, vẫn là `name="file_format"` với `DOCX` và `PDF`, mặc định DOCX.
+- Form nói trước tệp gồm những gì, trong đó tệp quiz có đánh dấu đáp án đúng. Câu này viết theo `export_service.py`; backend đổi nội dung tệp thì phải sửa `EXPORT_CONTENT` trong `views.js`.
+
+## Thông báo (chưa commit)
+
+- Không hiện `payload` dạng JSON nữa. Lý do: đây là dữ liệu kỹ thuật, tiêu đề và nội dung đã đủ nghĩa.
+- Nhóm theo Hôm nay, Hôm qua, 7 ngày qua, Trước đó, tính theo giờ máy. Thứ tự giữ như backend trả về.
+- Nút "Đã đọc" khóa lại trong lúc gửi; thông báo không còn nữa (404) thì báo và tải lại danh sách.
+
+## Hồ sơ (chưa commit)
+
+- Sửa lỗi có sẵn từ `main`: liên kết ảnh đại diện hỏng thì trang báo lỗi JavaScript và không hiện chữ cái đầu của tên. Lý do: `onerror` xóa ảnh trước rồi mới tìm phần tử cha.
+- Họ tên dưới 2 ký tự bị chặn ở client, lỗi hiện ngay dưới ô. Lý do: trước đây để trống tên vẫn báo đã lưu dù tên không đổi.
+- Các ô được cắt khoảng trắng hai đầu và giới hạn độ dài theo backend (150, 64, 20 ký tự). Lỗi lưu hiện trong form bằng tiếng Việt.
+- Lưu xong mà đã sang trang khác thì không vẽ lại trang đó.
+
+## Developer và trang không tìm thấy (chưa commit)
+
+- Nhãn "Public" ở Developer giữ nguyên tiếng Anh như `main`. Lý do: bảng dịch `LABELS` đã đổi nhầm nó thành "Công khai".
+- Địa chỉ sai thì ghi "Không có trang nào ở địa chỉ …" thay cho chỉ ghi địa chỉ.
+
 ## Nút và thao tác mới được giữ lại có chủ ý
 
 Trang cũ không có các nút này. Đã rà soát so với `main` và duyệt giữ; ngoài danh sách này không thêm nút mới (quy tắc ở mục 10 `DESIGN_BRIEF.md`).

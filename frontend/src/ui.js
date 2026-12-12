@@ -178,8 +178,8 @@ export function label(text) {
   return LABELS[String(text).toUpperCase()]?.[0] || text;
 }
 
-export function badge(text, tone='neutral') {
-  const [label, iconName] = LABELS[String(text).toUpperCase()] || [text];
+export function badge(text, tone='neutral', ic='') {
+  const [label, iconName=ic] = LABELS[String(text).toUpperCase()] || [text];
   return `<span class="badge badge-${tone}">${iconName?icon(iconName):''}${esc(label)}</span>`;
 }
 

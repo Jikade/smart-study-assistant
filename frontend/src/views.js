@@ -29,7 +29,7 @@ function avatarMarkup(user, cls='avatar') {
   const rawUrl = String(user?.avatar_url || '').trim();
   if (!rawUrl) return `<div class="${cls}"><span>${initial}</span></div>`;
   const url = esc(rawUrl);
-  return `<div class="${cls} has-image"><img src="${url}" alt="${esc(name)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove();this.parentElement.classList.remove('has-image')"><span>${initial}</span></div>`;
+  return `<div class="${cls} has-image"><img src="${url}" alt="${esc(name)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentElement.classList.remove('has-image');this.remove()"><span>${initial}</span></div>`;
 }
 
 // topAction: nút riêng của trang đặt trên thanh đầu trang; cls: class thêm cho .content
@@ -559,13 +559,82 @@ function communityCard(p){
     <div class="community-actions"><button class="chip-btn" data-like-post="${id}" aria-pressed="${Boolean(p.liked_by_me)}">${reactionHtml('like',p.liked_by_me,Number(p.like_count||0))}</button><button class="chip-btn" data-save-post="${id}" aria-pressed="${Boolean(p.saved_by_me)}">${reactionHtml('save',p.saved_by_me,Number(p.save_count||0))}</button><button class="chip-btn dark" data-fork-post="${id}" title="Tạo một bản riêng của bạn" aria-label="Sao chép ${title}">${icon('copy')}<span>Sao chép</span></button></div></article>`;
 }
 
-export async function exportsView(){ const rows=await api.listExports(); return `${pageHeader('Xuất file','Đưa nội dung ra khỏi trình duyệt.','Tạo PDF/DOCX cho quiz, flashcard deck hoặc study plan.',button('Tạo export',{iconName:'download',attrs:'data-create-export'}))}${surface(`<div class="table-wrap"><table><thead><tr><th>Loại</th><th>ID tài nguyên</th><th>Format</th><th>Status</th><th>Ngày tạo</th><th></th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.resource_type)}</td><td>#${r.resource_id}</td><td>${badge(r.file_format,'neutral')}</td><td>${badge(r.status==='PENDING'?'Đang chờ':r.status,statusTone(r.status))}</td><td>${fmtDate(r.created_at,true)}</td><td>${r.file_url?`<button class="btn btn-soft btn-sm" data-download-export="${r.id}" data-download-filename="${esc(`${String(r.resource_type||'export').toLowerCase()}_${r.resource_id}.${String(r.file_format||'bin').toLowerCase()}`)}">Tải file</button>`:esc(r.error_message||'—')}</td></tr>`).join('')}</tbody></table></div>`,'reveal')}`; }
+/* ── Xuất file: khay giấy bằng gỗ, mỗi bản xuất là một tờ trong khay ── */
+const EXPORT_KINDS={QUIZ:'Quiz',FLASHCARD_DECK:'Bộ thẻ',STUDY_PLAN:'Kế hoạch học'};
+const EXPORT_STATUS={PENDING:['Đang chờ','neutral','clock'],PROCESSING:['Đang tạo tệp','warning','clock'],COMPLETED:['Sẵn sàng tải','success','check'],FAILED:['Không tạo được','danger','alert']};
+const EXPORT_ERRORS=[
+  [/(quiz|deck|plan) not found/i,'Nội dung gốc không còn nữa nên không xuất được.'],
+  [/font/i,'Máy chủ chưa cài phông chữ để tạo PDF. Hãy chọn DOCX, hoặc báo người quản trị.'],
+];
+// Câu lỗi đã là tiếng Việt thì giữ nguyên, lỗi kỹ thuật lạ thì thành câu chung
+export function exportErrorText(raw=''){
+  const text=String(raw||'');
+  return EXPORT_ERRORS.find(([pattern])=>pattern.test(text))?.[1]
+    ||(/[ăâđêôơưạảấầẩậắằẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i.test(text)?text:'Không tạo được tệp này. Hãy thử tạo lại, hoặc chọn định dạng khác.');
+}
 
-export async function notificationsView(){ const rows=await api.notifications(false); return `${pageHeader('Thông báo','Đừng bỏ lỡ một nhịp học.','Theo dõi hệ thống, lịch review và các sự kiện liên quan tài khoản.')}${rows.length?`<div class="notification-list">${rows.map(n=>`<article class="surface notification-row reveal ${n.is_read?'read':'unread'}"><div class="notif-icon">${icon('bell')}</div><div><div class="row-between"><h3>${esc(n.title)}</h3><small>${fmtDate(n.created_at,true)}</small></div><p>${esc(n.message)}</p>${n.payload?`<code>${esc(JSON.stringify(n.payload))}</code>`:''}</div>${!n.is_read?`<button class="btn btn-soft btn-sm" data-read-notif="${n.id}">Đã đọc</button>`:''}</article>`).join('')}</div>`:emptyState('Không có thông báo','Khi có sự kiện mới, chúng sẽ xuất hiện ở đây.')}`; }
+export async function exportsView(){
+  // API chỉ trả loại và mã tài nguyên. Tên lấy từ ba danh sách; không tải được thì ghi loại và số.
+  const names=new Map(), keep=type=>items=>(items||[]).forEach(x=>names.set(`${type}:${x.id}`,x.title));
+  const [rows]=await Promise.all([api.listExports(),
+    api.listQuizzes({limit:100}).then(keep('QUIZ')).catch(()=>{}), api.listDecks(100).then(keep('FLASHCARD_DECK')).catch(()=>{}), api.listStudyPlans().then(keep('STUDY_PLAN')).catch(()=>{})]);
+  const head=pageHeader('','Xuất file','Lưu quiz, bộ thẻ hoặc kế hoạch học thành tệp PDF hay DOCX để in hoặc xem ngoại tuyến.',button('Tạo bản xuất',{iconName:'plus',attrs:'data-create-export'}));
+  if(!rows.length) return `${head}<div class="paper-empty">${emptyState('Khay giấy còn trống','Tạo bản xuất đầu tiên, tệp sẽ nằm ở đây để bạn tải về bất cứ lúc nào.')}</div>`;
+  const failed=rows.filter(isFailed).length;
+  return `${head}<section class="tray reveal" aria-label="Các bản xuất"><ul class="tray-sheets">${rows.map(r=>exportSheet(r,names)).join('')}</ul><p class="tray-label">${rows.length} bản xuất${failed?`, ${failed} không tạo được`:''}</p></section>`;
+}
 
-export async function profileView(){ const user=await api.me(); return `${pageHeader('Hồ sơ','Cài đặt danh tính học tập.','Các trường này map trực tiếp PATCH /users/me.')}${surface(`<form class="profile-form" id="profile-form">${avatarMarkup(user,'profile-avatar-large')}<div class="profile-fields"><label>Họ tên<input class="input" name="full_name" value="${esc(user.full_name)}" minlength="2"></label><label>Email<input class="input" value="${esc(user.email)}" disabled></label><label>Avatar URL<input class="input" name="avatar_url" value="${esc(user.avatar_url||'')}" placeholder="https://..."></label><div class="two-col"><label>Timezone<input class="input" name="timezone" value="${esc(user.timezone||'UTC')}"></label><label>Locale<input class="input" name="locale" value="${esc(user.locale||'vi-VN')}"></label></div>${button('Lưu thay đổi',{attrs:'type="submit"'})}</div></form>`,'reveal')}`; }
+function exportSheet(r,names){
+  const kind=EXPORT_KINDS[r.resource_type]||'Tài nguyên', name=names.get(`${r.resource_type}:${r.resource_id}`);
+  const title=esc(name||`${kind} số ${r.resource_id}`), format=esc(r.file_format);
+  const [text,tone,ic]=EXPORT_STATUS[String(r.status).toUpperCase()]||[label(r.status),'neutral','circle'];
+  const filename=esc(`${String(r.resource_type||'export').toLowerCase()}_${r.resource_id}.${String(r.file_format||'bin').toLowerCase()}`);
+  return `<li class="tray-sheet"><span class="file-chip" aria-hidden="true">${format}</span>
+    <div class="tray-main"><h3 title="${title}">${title}</h3><p>${name?`${kind}, tạo`:'Tạo'} lúc ${fmtDate(r.created_at,true)}</p>${isFailed(r)||r.error_message?`<p class="doc-error">${esc(exportErrorText(r.error_message))}</p>`:''}</div>
+    ${badge(text,tone,ic)}
+    ${r.file_url?`<button class="btn btn-soft" data-download-export="${r.id}" data-download-filename="${filename}" aria-label="Tải ${format} của ${title}">${icon('download')}<span>Tải ${format}</span></button>`:''}</li>`;
+}
 
-export function developerView(){ const groups=Object.groupBy?Object.groupBy(ENDPOINT_CATALOG,x=>x[3]):ENDPOINT_CATALOG.reduce((a,x)=>((a[x[3]]??=[]).push(x),a),{}); return `${pageHeader('Developer','Endpoint coverage map.','62 endpoint /api/v1 được API client frontend khai báo và có thể theo dõi từ đây.')}<div class="endpoint-summary reveal"><strong>${ENDPOINT_CATALOG.length}</strong><span>endpoint mapped</span><code>${esc(api.baseUrl)}</code></div>${Object.entries(groups).map(([g,items])=>surface(`<div class="surface-head"><div><span class="eyebrow">Module</span><h3>${esc(g)}</h3></div><span>${items.length} routes</span></div><div class="endpoint-list">${items.map(([m,p,a])=>`<div><span class="method method-${m.toLowerCase()}">${m}</span><code>${esc(p)}</code>${a?badge('JWT','neutral'):badge('Public','success')}</div>`).join('')}</div>`,'reveal endpoint-group')).join('')}`; }
+/* ── Thông báo: giấy nhắn xếp theo ngày. Chưa đọc là tờ màu mật ong, đã đọc thì nằm phẳng ── */
+const NOTIF_ICONS=[[/BADGE|STREAK|XP|LEVEL/,'spark'],[/DOC/,'file'],[/QUIZ/,'quiz'],[/FLASH|CARD|REVIEW/,'cards'],[/PLAN|STUDY|REMIND/,'plan'],[/EXPORT/,'download'],[/COMMUNITY|POST/,'globe']];
+function dayGroup(value){
+  const ago=daysBetween(isoDay(new Date(value)),isoDay());
+  return ago<=0?'Hôm nay':ago===1?'Hôm qua':ago<7?'7 ngày qua':'Trước đó';
+}
+
+export async function notificationsView(){
+  const rows=await api.notifications(false), unread=rows.filter(n=>!n.is_read).length;
+  const head=pageHeader('','Thông báo',unread?`Bạn có ${unread} thông báo chưa đọc.`:rows.length?'Bạn đã đọc hết thông báo.':'Tin về tài liệu, lịch ôn và tài khoản của bạn.');
+  if(!rows.length) return `${head}<div class="paper-empty">${emptyState('Không có thông báo','Khi có sự kiện mới, chúng sẽ xuất hiện ở đây.')}</div>`;
+  const groups=new Map();
+  for(const n of rows){ const day=dayGroup(n.created_at); if(!groups.has(day)) groups.set(day,[]); groups.get(day).push(n); }
+  return `${head}<div class="notif-days">${[...groups].map(([day,items])=>`<section class="notif-day"><h2>${day}</h2><ul class="notification-list">${items.map(n=>notifNote(n,day)).join('')}</ul></section>`).join('')}</div>`;
+}
+
+function notifNote(n,day){
+  const title=esc(n.title), type=String(n.type||'').toUpperCase(), ic=NOTIF_ICONS.find(([p])=>p.test(type))?.[1]||'bell';
+  const at=new Date(n.created_at), when=day==='Hôm nay'||day==='Hôm qua'?`${pad2(at.getHours())}:${pad2(at.getMinutes())}`:fmtDate(n.created_at,true);
+  return `<li class="notification-row reveal ${n.is_read?'read':'unread'}">${icon(ic,'notif-icon')}
+    <div><h3>${n.is_read?'':'<span class="sr-only">Chưa đọc: </span>'}${title}</h3>${n.message?`<p>${esc(n.message)}</p>`:''}<small title="${fmtDate(n.created_at,true)}">${when}</small></div>
+    ${n.is_read?'':`<button class="btn btn-soft btn-sm" data-read-notif="${n.id}" aria-label="Đánh dấu đã đọc: ${title}">${icon('check')}<span>Đã đọc</span></button>`}</li>`;
+}
+
+/* ── Hồ sơ: thẻ sinh viên bên trái, form bên phải ── */
+export async function profileView(){
+  const user=await api.me();
+  const field=(name,label,hint,attrs,value)=>`<div class="field"><label for="pf-${name}">${label}</label><input class="input" id="pf-${name}" name="${name}" value="${esc(value)}" aria-describedby="profile-${name}-msg" ${attrs}><p class="field-msg" id="profile-${name}-msg" data-hint="${hint}">${hint}</p></div>`;
+  return `${pageHeader('','Hồ sơ','Tên và ảnh của bạn hiện ở thanh bên. Bài bạn chia sẻ với cộng đồng cũng ghi tên này.')}<form class="profile-form reveal" id="profile-form" novalidate>
+    <div class="student-card"><p>Smart Study</p>${avatarMarkup(user,'profile-avatar-large')}<strong>${esc(user.full_name)}</strong><span>${softName(user.email)}</span></div>
+    <div class="profile-fields stack-form">
+      ${field('full_name','Họ và tên','','minlength="2" maxlength="150" autocomplete="name"',user.full_name)}
+      <div class="field"><label for="pf-email">Email</label><input class="input" id="pf-email" value="${esc(user.email)}" aria-describedby="pf-email-note" disabled><p class="field-msg" id="pf-email-note">Email dùng để đăng nhập, không đổi được.</p></div>
+      ${field('avatar_url','Liên kết ảnh đại diện','Dán địa chỉ của một ảnh trên mạng. Để trống thì hiện chữ cái đầu của tên.','inputmode="url" placeholder="https://..."',user.avatar_url||'')}
+      <div class="two-col">${field('timezone','Múi giờ','Ví dụ: Asia/Ho_Chi_Minh','maxlength="64"',user.timezone||'UTC')}${field('locale','Ngôn ngữ và vùng','Ví dụ: vi-VN','maxlength="20"',user.locale||'vi-VN')}</div>
+      <p class="form-error" data-form-error role="alert" hidden></p>
+      ${button('Lưu thay đổi',{attrs:'type="submit"'})}</div></form>`;
+}
+
+export function developerView(){ const groups=Object.groupBy?Object.groupBy(ENDPOINT_CATALOG,x=>x[3]):ENDPOINT_CATALOG.reduce((a,x)=>((a[x[3]]??=[]).push(x),a),{}); return `${pageHeader('','Developer','62 endpoint /api/v1 được API client frontend khai báo và có thể theo dõi từ đây.')}<div class="endpoint-summary reveal"><strong>${ENDPOINT_CATALOG.length}</strong><span>endpoint mapped</span><code>${esc(api.baseUrl)}</code></div>${Object.entries(groups).map(([g,items])=>surface(`<div class="surface-head"><div><span class="eyebrow">Module</span><h3>${esc(g)}</h3></div><span>${items.length} routes</span></div><div class="endpoint-list">${items.map(([m,p,a])=>`<div><span class="method method-${m.toLowerCase()}">${m}</span><code>${esc(p)}</code>${a?badge('JWT','neutral'):'<span class="badge badge-success">Public</span>'}</div>`).join('')}</div>`,'reveal endpoint-group')).join('')}`; }
 
 // Detail renderers
 const DOC_NEXT={
@@ -1138,21 +1207,27 @@ export async function publishCommunityModal(){
   e.title.addEventListener('input',()=>{ typed=e.title.value!==''; });
   form.addEventListener('change',sync); sync();
 }
+// Nội dung tệp theo đúng những gì backend ghi ra
+const EXPORT_CONTENT={
+  QUIZ:'Tệp gồm câu hỏi, các lựa chọn, lời giải thích. Đáp án đúng có dấu * ở cuối.',
+  FLASHCARD_DECK:'Tệp gồm mặt trước và mặt sau của từng thẻ.',
+  STUDY_PLAN:'Tệp gồm ngày, tên nhiệm vụ và số phút của từng việc.',
+};
 export async function exportModal(){
- const [quizzes,decks,plans]=await Promise.all([
-  api.listQuizzes({limit:100}),
-  api.listDecks(100),
-  api.listStudyPlans()
- ]);
- const resources=[
-  ...(quizzes||[]).map(x=>({type:'QUIZ',id:x.id,title:x.title||`Quiz #${x.id}`})),
-  ...(decks||[]).map(x=>({type:'FLASHCARD_DECK',id:x.id,title:x.title||`Flashcard #${x.id}`})),
-  ...(plans||[]).map(x=>({type:'STUDY_PLAN',id:x.id,title:x.title||`Study plan #${x.id}`}))
- ];
- const options=resources.length
-  ? resources.map(r=>`<option value="${esc(`${r.type}:${r.id}`)}">[${r.type==='FLASHCARD_DECK'?'Flashcard':r.type==='STUDY_PLAN'?'Study Plan':'Quiz'}] ${esc(r.title)} (#${r.id})</option>`).join('')
-  : '<option value="" disabled selected>Chưa có tài nguyên để xuất</option>';
- modal({title:'Tạo export',body:`<form id="export-form" class="stack-form"><label>Tài nguyên<select class="input" name="resource" required>${options}</select></label><label>Định dạng<select class="input" name="file_format"><option>DOCX</option><option>PDF</option></select></label><button class="btn btn-primary" type="submit" ${resources.length?'':'disabled'}>Xuất file</button></form>`});
+  const [quizzes,decks,plans]=await Promise.all([api.listQuizzes({limit:100}),api.listDecks(100),api.listStudyPlans()]);
+  const groups=[['QUIZ',quizzes],['FLASHCARD_DECK',decks],['STUDY_PLAN',plans]].map(([type,items])=>(items||[]).map(x=>({type,id:x.id,title:x.title||EXPORT_KINDS[type]})));
+  const any=groups.some(g=>g.length);
+  // Tên trùng nhau thì thêm số để phân biệt
+  const option=(r,_,all)=>`<option value="${esc(`${r.type}:${r.id}`)}">${esc(r.title)}${all.filter(x=>x.title===r.title).length>1?` (số ${r.id})`:''}</option>`;
+  const options=any?groups.filter(g=>g.length).map(g=>`<optgroup label="${EXPORT_KINDS[g[0].type]}">${g.map(option).join('')}</optgroup>`).join(''):'<option value="" disabled selected>Chưa có gì để xuất</option>';
+  const root=modal({title:'Tạo bản xuất',cls:'modal-form',body:`<form id="export-form" class="stack-form" novalidate>
+    <div class="field"><label for="ex-resource">Nội dung cần xuất</label><select class="input" id="ex-resource" name="resource" required aria-describedby="ex-note">${options}</select><p class="field-msg" id="ex-note" role="status"></p></div>
+    <fieldset class="field"><legend>Định dạng</legend><div class="mode-pick format-pick"><label><input type="radio" name="file_format" value="DOCX" checked><span><b>DOCX</b><small>Mở bằng Word, sửa lại được</small></span></label><label><input type="radio" name="file_format" value="PDF"><span><b>PDF</b><small>Hợp để in và gửi cho người khác</small></span></label></div></fieldset>
+    <p class="form-error" data-form-error role="alert" hidden></p>
+    <button class="btn btn-primary btn-block" type="submit" ${any?'':'disabled'}>Tạo tệp</button></form>`});
+  const form=root.querySelector('#export-form');
+  const sync=()=>{ form.querySelector('#ex-note').textContent=any?EXPORT_CONTENT[form.elements.resource.value.split(':')[0]]:'Hãy tạo một quiz, bộ thẻ hoặc kế hoạch học trước rồi quay lại đây.'; };
+  form.addEventListener('change',sync); sync();
 }
 
 export async function renderRoute(route){
@@ -1160,7 +1235,7 @@ export async function renderRoute(route){
  if(!isAuthed()) return {html:landing(),publicPage:true,route:'/'};
  let content, page={};
  switch(clean){
-  case '/': page=await dashboard(); content=page.html; break; case '/subjects': content=await subjectsView(); break; case '/documents': content=await documentsView(); break; case '/chat': content=await chatView(); break; case '/quizzes': content=await quizzesView(); break; case '/flashcards': content=await flashcardsView(); break; case '/study-plans': content=await studyPlansView(); break; case '/analytics': content=await analyticsView(); break; case '/community': content=await communityView(); break; case '/exports': content=await exportsView(); break; case '/notifications': content=await notificationsView(); break; case '/profile': content=await profileView(); break; case '/developer': content=developerView(); break; default: content=emptyState('Không tìm thấy trang',clean,button('Về tổng quan',{attrs:'onclick="location.hash=\'#\/\'"'}));
+  case '/': page=await dashboard(); content=page.html; break; case '/subjects': content=await subjectsView(); break; case '/documents': content=await documentsView(); break; case '/chat': content=await chatView(); break; case '/quizzes': content=await quizzesView(); break; case '/flashcards': content=await flashcardsView(); break; case '/study-plans': content=await studyPlansView(); break; case '/analytics': content=await analyticsView(); break; case '/community': content=await communityView(); break; case '/exports': content=await exportsView(); break; case '/notifications': content=await notificationsView(); break; case '/profile': content=await profileView(); break; case '/developer': content=developerView(); break; default: content=`<div class="paper-empty">${emptyState('Không tìm thấy trang',`Không có trang nào ở địa chỉ ${clean}`,button('Về tổng quan',{attrs:'onclick="location.hash=\'#\/\'"'}))}</div>`;
  }
  return {html:shell(content,clean,{topAction:page.topAction,cls:page.scene?'dash':''}),route:clean,scene:page.scene};
 }
