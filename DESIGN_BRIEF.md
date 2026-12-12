@@ -148,3 +148,6 @@ cd mobile_flutter && flutter run -d chrome
 
 ### Cách làm việc
 - Lựa chọn hiển thị nhỏ: tự quyết và ghi trong báo cáo. Chỉ hỏi khi ảnh hưởng tính năng, dữ liệu hoặc đổi lớn về nhìn.
+- Không thêm nút hoặc hành động mới mà trang cũ (nhánh `main`) không có, kể cả lối tắt tới chức năng sẵn có.
+- Các nút mới đã duyệt giữ lại nằm trong `REDESIGN_NOTES.md`, mục "Nút và thao tác mới được giữ lại có chủ ý".
+- Trạng thái trống chỉ dùng chữ hướng dẫn, trừ khi trang cũ đã có nút đó (chỉ có trang Môn học). Nút tạo hoặc tải lên luôn nằm ở đầu trang, kể cả khi danh sách trống.

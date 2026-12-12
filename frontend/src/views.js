@@ -84,11 +84,10 @@ const LANDING_TECH=[
 ];
 
 export function landing(){
- const links='<a href="#features">Tính năng</a><a href="#workflow">Quy trình</a><a href="#tech">Công nghệ</a>';
  return `<div class="landing">
   <section class="hero" aria-labelledby="hero-title">
     <div class="hero-art" aria-hidden="true">${HERO_ART}</div>
-    <header class="landing-nav">${brand()}<nav aria-label="Các phần của trang">${links}</nav><div class="landing-actions">${button('Đăng nhập',{variant:'ghost',attrs:'data-open-login'})}${button('Bắt đầu học',{variant:'soft',attrs:'data-open-register'})}</div></header>
+    <header class="landing-nav">${brand()}<nav aria-label="Các phần của trang"><a href="#features">Tính năng</a><a href="#workflow">Quy trình</a><a href="#tech">Công nghệ</a></nav><div class="landing-actions">${button('Đăng nhập',{variant:'ghost',attrs:'data-open-login'})}${button('Bắt đầu học',{variant:'soft',attrs:'data-open-register'})}</div></header>
     <div class="hero-body"><div class="hero-copy">
       <h1 id="hero-title">Tải tài liệu lên, bắt đầu ôn ngay</h1>
       <p>Smart Study đọc giáo trình của bạn, trả lời câu hỏi kèm trích dẫn, soạn quiz và flashcard, rồi nhắc ôn đúng lúc bạn sắp quên.</p>
@@ -110,9 +109,9 @@ export function landing(){
     <div class="land-head"><h2>Công nghệ</h2><p>Những gì diễn ra phía sau khi bạn tải một tài liệu lên và đặt câu hỏi.</p></div>
     <dl class="paper tech-card">${LANDING_TECH.map(([name,text])=>`<div><dt>${name}</dt><dd>${text}</dd></div>`).join('')}</dl>
   </section>
-  <section class="land-desk land-cta"><div class="paper pad"><h2>Thử với một tài liệu của bạn</h2><p>Tạo tài khoản bằng email, tải giáo trình lên và đặt câu hỏi đầu tiên.</p><div class="hero-cta">${button('Tạo tài khoản',{cls:'btn-lg',attrs:'data-open-register'})}${button('Đăng nhập',{variant:'ghost',cls:'btn-lg',attrs:'data-open-login'})}</div></div></section>
+  <section class="land-desk land-cta"><div class="paper pad"><h2>Thử với một tài liệu của bạn</h2><p>Tạo tài khoản bằng email, tải giáo trình lên và đặt câu hỏi đầu tiên.</p><div class="hero-cta">${button('Tạo tài khoản',{cls:'btn-lg',attrs:'data-open-register'})}</div></div></section>
   </main>
-  <footer><div class="land-wrap">${brand()}<nav aria-label="Liên kết cuối trang">${links}<a href="https://github.com/Jikade/smart-study-assistant-backend" target="_blank" rel="noopener">Mã nguồn trên GitHub</a></nav></div></footer>
+  <footer><div class="land-wrap">${brand()}<nav aria-label="Liên kết cuối trang"><a href="https://github.com/Jikade/smart-study-assistant-backend" target="_blank" rel="noopener">Mã nguồn trên GitHub</a></nav></div></footer>
  </div>`;
 }
 
@@ -242,7 +241,7 @@ export async function dashboard(){
   <div class="stage">
     <section class="strip" aria-label="Bàn học hôm nay">
       ${stripArt(gami)}
-      <div class="dash-wrap strip-head"><h1>Tổng quan</h1><p>${summary}${unread?` <a href="#/notifications">${unread} thông báo chưa đọc</a>`:''}</p></div>
+      <div class="dash-wrap strip-head"><h1>Tổng quan</h1><p>${summary}${unread?` ${unread} thông báo chưa đọc.`:''}</p></div>
       <ul class="notes" aria-label="Giấy note nhiệm vụ hôm nay">${papers.map(noteHtml).join('')}</ul>
       <p class="sr-only">Chuỗi học ${gami.streak} ngày liên tiếp. Cấp ${gami.level}, ${xp} XP.</p>
     </section>
@@ -251,14 +250,14 @@ export async function dashboard(){
       <section class="shelf" aria-labelledby="shelf-h">
         <div class="shelf-head"><h2 id="shelf-h">Môn học</h2>${subjects.length?'<a class="dash-link" href="#/subjects">Xem tất cả</a>':''}</div>
         <div class="books">${subjects.map((s,i)=>`<button class="book" data-i="${i}" data-open-subject="${s.id}" style="--c:${s.color};--ink-on:${s.ink};--h:${BOOK_HEIGHTS[i%5]}px" aria-label="${esc(s.name)}. ${esc(s.description||'Chưa có mô tả')}"><span>${esc(s.name)}</span></button>`).join('')}</div>
-        <div class="shelf-note">${subjects.length?`<span>${subjectTotal>subjects.length?`${subjects.length} trên ${subjectTotal} môn.`:`${subjectTotal} môn đang học.`} Bấm vào gáy sách để mở.</span>`:`<b>Giá sách còn trống</b>${button('Tạo môn học',{variant:'ghost',iconName:'plus',attrs:'data-create-subject'})}`}</div>
+        <div class="shelf-note">${subjects.length?`<span>${subjectTotal>subjects.length?`${subjects.length} trên ${subjectTotal} môn.`:`${subjectTotal} môn đang học.`} Bấm vào gáy sách để mở.</span>`:'<b>Giá sách còn trống</b><span>Vào trang Môn học để tạo môn đầu tiên.</span>'}</div>
       </section>
     </div>
   </div>
   <div class="bench">
     <i class="dash-light" aria-hidden="true"></i>
     <div class="dash-wrap bench-grid ${hasItems?`docs-${docs.length}`:'is-empty'}">
-      <div class="bench-head"><h2>Tiếp tục học</h2>${docsTotal?`<a class="dash-link" href="#/documents">${docsTotal>1?`Xem cả ${docsTotal} tài liệu`:'Xem tài liệu'}</a>`:''}</div>
+      <div class="bench-head"><h2>Tiếp tục học</h2></div>
       ${hasItems?continueItems(docs,quizzes,decks):'<div class="obj blank"><h3>Bàn còn trống</h3><p>Tài liệu, quiz và bộ thẻ bạn đang học dở sẽ nằm ở đây.</p></div>'}
       <section class="ledger" aria-labelledby="xp-h"><h2 id="xp-h">Nhịp học</h2><strong>${xp.toLocaleString('vi-VN')} XP</strong><p>Cấp ${gami.level}, còn ${100-toNext} XP nữa lên cấp ${gami.level+1}</p>
         <div class="xp-ruler" style="--p:${toNext}%" role="img" aria-label="${toNext} trên 100 XP tới cấp tiếp theo"></div>
@@ -275,7 +274,7 @@ export async function dashboard(){
 export async function subjectsView(){
   const r=await api.listSubjects({limit:100,offset:0});
   const create=button('Tạo môn học',{iconName:'plus',attrs:'data-create-subject'});
-  return `${pageHeader('','Môn học','Gom tài liệu, quiz và kế hoạch học theo từng môn.',r.items.length?create:'')}${r.items.length
+  return `${pageHeader('','Môn học','Gom tài liệu, quiz và kế hoạch học theo từng môn.',create)}${r.items.length
     ?`<ul class="notebooks">${r.items.map(notebook).join('')}</ul>`
     :`<div class="paper-empty">${emptyState('Chưa có môn học nào','Tạo môn đầu tiên, sau đó gắn tài liệu và quiz vào môn đó.',create)}</div>`}`;
 }
@@ -317,8 +316,8 @@ export async function documentsView(){
   // Tên môn chỉ là thông tin phụ: không tải được thì danh sách tài liệu vẫn hiện
   const [r,subjects]=await Promise.all([api.listDocuments({limit:100,offset:0}),getSubjects().catch(()=>null)]);
   const upload=button('Tải tài liệu lên',{iconName:'plus',attrs:'data-upload-document'});
-  const head=pageHeader('','Tài liệu','Tải giáo trình, bài giảng lên để hỏi đáp và tạo quiz, flashcard từ đó.',r.items.length?upload:'');
-  if(!r.items.length) return `${head}<div class="paper-empty">${emptyState('Chưa có tài liệu nào','Tải lên một tệp PDF, DOCX hoặc TXT để bắt đầu.',upload)}</div>`;
+  const head=pageHeader('','Tài liệu','Tải giáo trình, bài giảng lên để hỏi đáp và tạo quiz, flashcard từ đó.',upload);
+  if(!r.items.length) return `${head}<div class="paper-empty">${emptyState('Chưa có tài liệu nào','Tải lên một tệp PDF, DOCX hoặc TXT để bắt đầu.')}</div>`;
   const byId=subjects&&new Map(subjects.map(s=>[s.id,s]));
   const failed=r.items.filter(isFailed).length;
   return `${head}<section class="folder reveal" aria-label="Danh sách tài liệu"><p class="folder-tab">${r.total??r.items.length} tài liệu${failed?`, ${failed} bị lỗi`:''}</p>
@@ -350,8 +349,8 @@ export async function chatView(){
   const names=new Map(subjects.map(s=>[s.id,s.name]));
   chatList=convos.map(c=>({...c,subject:names.get(c.subject_id)||''}));
   const create=button('Cuộc trò chuyện mới',{iconName:'plus',attrs:'data-new-conversation'});
-  const head=pageHeader('','AI Chat','Hỏi về bài học, AI trả lời từ tài liệu của bạn và ghi rõ nguồn.',convos.length?create:'');
-  if(!convos.length) return `${head}<div class="paper-empty">${emptyState('Chưa có cuộc trò chuyện nào','Tạo một cuộc trò chuyện, chọn tài liệu cần hỏi rồi đặt câu hỏi đầu tiên.',create)}</div>`;
+  const head=pageHeader('','AI Chat','Hỏi về bài học, AI trả lời từ tài liệu của bạn và ghi rõ nguồn.',create);
+  if(!convos.length) return `${head}<div class="paper-empty">${emptyState('Chưa có cuộc trò chuyện nào','Tạo một cuộc trò chuyện, chọn tài liệu cần hỏi rồi đặt câu hỏi đầu tiên.')}</div>`;
   return `${head}<div class="chat-layout"><nav class="conversation-list" aria-label="Các cuộc trò chuyện">${chatList.map(c=>`<button class="conversation-item" data-conversation="${c.id}" style="--c:var(${NOTE_PAPERS[c.id%NOTE_PAPERS.length]})"><strong>${esc(convoTitle(c))}</strong>${c.subject?`<span>${esc(c.subject)}</span>`:''}<small>${fmtDate(c.updated_at,true)}</small></button>`).join('')}</nav><section class="chat-panel" id="chat-panel" aria-label="Nội dung trò chuyện">${emptyState('Chọn một cuộc trò chuyện','Bấm vào một tờ ghi chú bên trái để đọc lại hoặc hỏi tiếp.')}</section></div>`;
 }
 
@@ -364,9 +363,9 @@ export async function quizzesView(){
   const [items,subjects]=await Promise.all([api.listQuizzes({limit:100}),getSubjects().catch(()=>null)]);
   const names=subjects&&new Map(subjects.map(s=>[s.id,s.name]));
   const create=`<div class="button-cluster">${button('Tạo thủ công',{variant:'soft',attrs:'data-create-quiz'})}${button('Tạo quiz bằng AI',{iconName:'spark',attrs:'data-generate-quiz'})}</div>`;
-  return `${pageHeader('','Quiz','Tự kiểm tra bằng câu hỏi trắc nghiệm soạn từ tài liệu của bạn.',items.length?create:'')}${items.length
+  return `${pageHeader('','Quiz','Tự kiểm tra bằng câu hỏi trắc nghiệm soạn từ tài liệu của bạn.',create)}${items.length
     ?`<div class="quiz-sheets">${items.map(q=>quizCard(q,names)).join('')}</div>`
-    :`<div class="paper-empty">${emptyState('Chưa có quiz nào','Để AI soạn từ tài liệu của bạn, hoặc tự nhập câu hỏi.',create)}</div>`}`;
+    :`<div class="paper-empty">${emptyState('Chưa có quiz nào','Để AI soạn từ tài liệu của bạn, hoặc tự nhập câu hỏi.')}</div>`}`;
 }
 
 function quizCard(q,names){
@@ -396,17 +395,16 @@ export async function flashcardsView(){
     : '';
   // Backend trả tối đa 100 thẻ đến hạn; đủ 100 thì số theo từng bộ có thể thiếu nên không hiện
   const dueOf=id=>due.length<100?due.filter(c=>c.deck_id===id).length:0;
-  const create=variant=>button('Tạo bộ thẻ bằng AI',{variant,iconName:'spark',attrs:'data-generate-deck'});
-  const canReview=due.length>0||dueFailed;
+    const canReview=due.length>0||dueFailed;
 
   return `${pageHeader(
     '',
     'Flashcards',
     'Ôn đúng lúc sắp quên để nhớ lâu hơn. Thẻ trả lời tốt sẽ lâu mới quay lại.',
-    decks.length?`<div class="button-cluster">${create(canReview?'soft':'primary')}${button(dueFailed?'Ôn thẻ đến hạn':due.length?`Ôn ${due.length} thẻ đến hạn`:'Chưa có thẻ đến hạn',{variant:canReview?'primary':'soft',iconName:'cards',attrs:'data-review-due'})}</div>`:''
+    `<div class="button-cluster">${button('Tạo bộ thẻ bằng AI',{variant:canReview?'soft':'primary',iconName:'spark',attrs:'data-generate-deck'})}${button(dueFailed?'Ôn thẻ đến hạn':due.length?`Ôn ${due.length} thẻ đến hạn`:'Chưa có thẻ đến hạn',{variant:canReview?'primary':'soft',iconName:'cards',attrs:'data-review-due'})}</div>`
   )}${dueWarning}${decks.length
     ?`<div class="deck-shelf">${decks.map(x=>deckCard(x,dueOf(x.id))).join('')}</div>`
-    :`<div class="paper-empty">${emptyState('Chưa có bộ thẻ nào','Để AI soạn thẻ hỏi đáp từ tài liệu của bạn, rồi ôn lại mỗi ngày vài phút.',create('primary'))}</div>`}`;
+    :`<div class="paper-empty">${emptyState('Chưa có bộ thẻ nào','Để AI soạn thẻ hỏi đáp từ tài liệu của bạn, rồi ôn lại mỗi ngày vài phút.')}</div>`}`;
 }
 
 // Ba thẻ <i> là xấp thẻ nằm dưới, chữ nằm trên thẻ trên cùng
@@ -429,9 +427,9 @@ export async function studyPlansView(){
   const [plans,subjects]=await Promise.all([api.listStudyPlans(),getSubjects().catch(()=>null)]);
   const names=subjects&&new Map(subjects.map(s=>[s.id,s.name]));
   const create=button('Tạo kế hoạch',{iconName:'plus',attrs:'data-generate-plan'});
-  return `${pageHeader('','Kế hoạch học','Chia tài liệu thành việc nhỏ cho từng ngày, từ hôm nay tới ngày thi.',plans.length?create:'')}${plans.length
+  return `${pageHeader('','Kế hoạch học','Chia tài liệu thành việc nhỏ cho từng ngày, từ hôm nay tới ngày thi.',create)}${plans.length
     ?`<div class="plan-list">${plans.map(p=>planCard(p,names)).join('')}</div>`
-    :`<div class="paper-empty">${emptyState('Chưa có kế hoạch nào','Chọn ngày thi và số phút học mỗi ngày, tài liệu sẽ được chia thành lịch học.',create)}</div>`}`;
+    :`<div class="paper-empty">${emptyState('Chưa có kế hoạch nào','Chọn ngày thi và số phút học mỗi ngày, tài liệu sẽ được chia thành lịch học.')}</div>`}`;
 }
 
 function planCard(p,names){
@@ -455,8 +453,7 @@ export async function analyticsView(){
 
   if(!sid) return `${pageHeader('','Phân tích','Xem phần nào đã vững, phần nào cần ôn, tính từ các câu quiz bạn đã trả lời.')}<div class="paper-empty">${emptyState(
     'Chưa có môn học nào',
-    'Tạo môn học, tải tài liệu lên rồi làm quiz. Kết quả từng chủ đề sẽ hiện ở đây.',
-    button('Tạo môn học',{iconName:'plus',attrs:'data-create-subject'})
+    'Vào trang Môn học tạo một môn, tải tài liệu lên rồi làm quiz. Kết quả từng chủ đề sẽ hiện ở đây.'
   )}</div>`;
 
   saveUi({selectedSubjectId:sid});
@@ -479,14 +476,13 @@ export async function analyticsView(){
   // Chủ đề lấy từ các phần của tài liệu READY, nên chưa có tài liệu thì chưa có gì để đo
   if(!mastery.topics.length) return `${header}<div class="paper-empty">${emptyState(
     'Môn này chưa có chủ đề nào',
-    'Chủ đề được lấy từ các phần trong tài liệu. Tải tài liệu của môn lên và xử lý xong là có.',
-    '<a class="btn btn-primary" href="#/documents">Mở trang Tài liệu</a>'
+    'Chủ đề được lấy từ các phần trong tài liệu. Vào trang Tài liệu, tải tài liệu của môn lên và xử lý xong là có.'
   )}</div>`;
 
   // Phần phụ nào lỗi thì báo ngay tại chỗ của phần đó
   const failed=what=>`<div class="error-box">Chưa tải được ${what}. Tải lại trang để thử lại.</div>`;
   const started=mastery.topics.some(t=>t.attempts>0);
-  return `${header}${started?'':`<div class="first-quiz reveal"><div><h2>Chưa có điểm nào cho môn này</h2><p>Làm một quiz từ tài liệu của môn, kết quả từng chủ đề sẽ được ghi vào sổ bên dưới.</p></div>${button('Tạo quiz đầu tiên',{variant:'primary',iconName:'quiz',attrs:'data-practice="v5"'})}</div>`}
+  return `${header}${started?'':`<div class="no-scores reveal"><h2>Chưa có điểm nào cho môn này</h2><p>Làm vài bài quiz của môn này để xem phân tích. Kết quả từng chủ đề sẽ được ghi vào sổ bên dưới.</p></div>`}
     <div class="analytics-grid"><section class="gradebook reveal" aria-labelledby="mastery-h"><h2 id="mastery-h">Sổ điểm theo chủ đề</h2>${masterySummary(mastery.summary)}
       <div class="mastery-list">${withMore(mastery.topics.map(masteryRow),10,'chủ đề')}</div></section>
     <div class="practice-side">${!started?'':weakResult.status==='fulfilled'?weakNote(weakResult.value.topics||[]):failed('danh sách chủ đề yếu')}
@@ -548,9 +544,9 @@ export const reactionHtml=(kind,on,count)=>{
 export async function communityView(){
   const posts=await api.communityPosts({limit:50,offset:0});
   const share=button('Chia sẻ quiz hoặc bộ thẻ',{iconName:'plus',attrs:'data-publish-community'});
-  return `${pageHeader('','Cộng đồng','Quiz và bộ thẻ do các bạn học khác chia sẻ. Sao chép về để làm và sửa theo ý mình.',posts.length?share:'')}${posts.length
+  return `${pageHeader('','Cộng đồng','Quiz và bộ thẻ do các bạn học khác chia sẻ. Sao chép về để làm và sửa theo ý mình.',share)}${posts.length
     ?`<div class="pinboard"><div class="community-grid">${posts.map(communityCard).join('')}</div></div>`
-    :`<div class="paper-empty">${emptyState('Bảng ghim còn trống','Hãy là người đầu tiên chia sẻ một quiz hoặc bộ thẻ.',share)}</div>`}`;
+    :`<div class="paper-empty">${emptyState('Bảng ghim còn trống','Hãy là người đầu tiên chia sẻ một quiz hoặc bộ thẻ.')}</div>`}`;
 }
 
 function communityCard(p){

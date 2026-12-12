@@ -117,16 +117,14 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 - Form tạo kế hoạch báo lỗi ngay dưới ô: ngày thi trước ngày bắt đầu, số phút ngoài khoảng 1 đến 720. Lý do: đúng điều kiện của backend.
 - Gọi thêm `api.listSubjects` khi mở trang và khi mở chi tiết, để ghi tên môn. Gọi lỗi thì danh sách ghi "—" kèm tooltip.
 
-## Phân tích (chưa commit)
+## Phân tích (commit `b9e3990`)
 
-- Môn chưa có điểm nào thì có nút "Tạo quiz đầu tiên", mở form tạo quiz sẵn có. Lý do: có quiz đã làm thì trang mới có dữ liệu.
-- Tạo quiz xong ở ngoài trang Quiz mà form vẫn đang mở thì mở luôn quiz đó. Lý do: không phải tự sang trang Quiz tìm.
 - Lý do đề xuất được viết lại từ trạng thái và điểm, không hiện câu của backend. Lý do: backend trả câu tiếng Anh. Mốc 60% và 80% trong câu lấy theo backend; backend đổi mốc thì phải sửa `recommendReason()` và `weakNote()` trong `views.js`.
 - Tên chiến lược và thuật toán đổi thành câu mô tả ngắn; giá trị lạ thì không hiện. Điểm ưu tiên trong lịch 7 ngày không hiện nữa. Lý do: đây là thông số nội bộ.
 - Chủ đề yếu, đề xuất hoặc lịch tải lỗi thì phần đó tự báo lỗi, các phần khác vẫn hiện. Lý do: không được báo nhầm lỗi tải là không có dữ liệu.
 - Chủ đề chưa có lượt trả lời nào hiện "—" thay cho 0%. Lý do: chưa làm khác với làm sai hết.
 
-## Cộng đồng (chưa commit)
+## Cộng đồng (commit `b9e3990`)
 
 - Loại bài chia sẻ suy từ `quiz_id`. Lý do: API thật không trả `resource_type`.
 - Nút Thích và Lưu khóa lại trong lúc gửi. Lý do: API là bật/tắt, bấm nhanh hai lần sẽ tự hủy.
@@ -135,6 +133,21 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 - Tiêu đề bài được điền sẵn theo tên mục đang chọn cho tới khi người dùng tự sửa. Lý do: bớt phải gõ lại.
 - Chia sẻ lại một mục đã có trên bảng thì báo là đã có từ trước. Lý do: backend trả bài cũ, tiêu đề và mô tả mới không được lưu.
 - Lỗi chia sẻ hiện trong form bằng tiếng Việt. Không có quiz hay bộ thẻ nào thì nút Chia sẻ bị khóa.
+
+## Nút và thao tác mới được giữ lại có chủ ý
+
+Trang cũ không có các nút này. Đã rà soát so với `main` và duyệt giữ; ngoài danh sách này không thêm nút mới (quy tắc ở mục 10 `DESIGN_BRIEF.md`).
+
+- Landing: bấm thẻ 3D để lật, chỉ để trang trí.
+- Đăng nhập: nút hiện/ẩn mật khẩu.
+- Tổng quan: "Mở kế hoạch học", giấy note nhiệm vụ, từng dòng việc hôm nay và "Xem thêm nhiệm vụ". Lý do: đều là cùng một hành động mở kế hoạch.
+- Môn học: 8 ô màu bìa để chọn nhanh, ô chọn màu cũ vẫn còn.
+- AI Chat: "Gửi lại câu hỏi" và "Thử lại" khi lỗi; nút về danh sách trên điện thoại.
+- Quiz: "Sửa và thử lại" trong hộp lỗi; ô số câu ở trang kết quả; khi làm bài có câu trước, câu tiếp, ô số câu và các nút hỏi lại trước khi nộp hoặc thoát; quiz thủ công có thêm câu, xóa câu, đổi giữa nhập từng câu và JSON.
+- Flashcards: "Xem lại câu hỏi" khi đang ôn.
+- Kế hoạch: mở hoặc gập các ngày đã qua.
+- Phân tích: "Xem thêm" ở các danh sách dài.
+- Mọi hộp xóa: "Giữ lại" và nút xác nhận, thay cho `confirm()`.
 
 ## Các test script trong `frontend/scripts`
 

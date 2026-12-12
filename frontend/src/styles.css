@@ -2135,13 +2135,6 @@ body:has(.dash) .ambient {
 .strip-head p {
   color: var(--ink-mid);
 }
-.strip-head a {
-  color: var(--link);
-  font-weight: var(--w-semibold);
-  text-decoration: underline;
-  text-underline-offset: 4px;
-  pointer-events: auto;
-}
 .notes {
   position: absolute;
   bottom: 40px;
@@ -2455,17 +2448,7 @@ body:has(.dash) .ambient {
   grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr);
 }
 .bench-head {
-  display: flex;
-  flex-wrap: wrap;
   grid-area: head;
-  align-items: baseline;
-  gap: 0 18px;
-}
-.bench-head .dash-link {
-  color: #6e2c10; /* đậm hơn --link để đủ tương phản trên gỗ */
-}
-[data-theme="dark"] .bench-head .dash-link {
-  color: var(--link);
 }
 .obj {
   position: relative;
@@ -5078,12 +5061,7 @@ fieldset.field legend {
   font-size: var(--t-14);
   font-weight: var(--w-semibold);
 }
-.first-quiz {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px 32px;
+.no-scores {
   margin-bottom: 28px;
   padding: 20px 24px;
   border-radius: var(--r-paper);
@@ -5091,10 +5069,7 @@ fieldset.field legend {
   box-shadow: var(--paper-shadow);
   color: var(--note-ink);
 }
-.first-quiz > div {
-  flex: 1 1 320px;
-}
-.first-quiz p {
+.no-scores p {
   margin: 4px 0 0;
 }
 .analytics-grid {
@@ -5106,7 +5081,7 @@ fieldset.field legend {
 .gradebook h2,
 .practice-side h2,
 .week h2,
-.first-quiz h2 {
+.no-scores h2 {
   margin: 0;
   font-size: var(--t-22);
 }
@@ -5570,9 +5545,6 @@ fieldset.field legend {
     grid-row: 2;
     grid-column: 2;
     width: 84px;
-  }
-  .first-quiz .btn {
-    width: 100%;
   }
   .timeline-day {
     grid-template-columns: 88px minmax(0, 1fr);

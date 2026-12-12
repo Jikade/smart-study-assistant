@@ -302,15 +302,6 @@ function bindEvents() {
     render();
   });
 
-  on("[data-practice]", "click", (e) =>
-    generateQuizModal({
-      mode: e.currentTarget.dataset.practice,
-      title: "Quiz ôn tập",
-    })
-      .then(bindModalEvents)
-      .catch((err) => toast(serverMessage(err), "danger")),
-  );
-
   on("[data-publish-community]", "click", () =>
     publishCommunityModal()
       .then(bindModalEvents)
@@ -1020,10 +1011,9 @@ async function submitGenerateQuiz(e) {
   const timer = showWait(form, "soạn câu hỏi");
 
   try {
-    let quiz;
     if (mode === "v5") {
       const payload = { ...common, visibility, subject_family, max_per_section };
-      quiz = await api.generateQuizV5(payload);
+      await api.generateQuizV5(payload);
     } else {
       const fn =
         mode === "weak"
@@ -1033,17 +1023,11 @@ async function submitGenerateQuiz(e) {
             : mode === "due"
               ? api.generateDueQuiz
               : api.generateQuiz;
-      quiz = await fn(common);
+      await fn(common);
     }
     toast(`Đã tạo ${values.title}`, "success");
-    const waiting = form.isConnected;
-    if (waiting) closeModal();
+    if (form.isConnected) closeModal();
     if (currentRoute() === "/quizzes") render();
-    else if (waiting)
-      // Tạo từ trang Phân tích: mở luôn quiz để bắt đầu luyện
-      openQuiz(quiz.id)
-        .then(bindModalEvents)
-        .catch((err) => toast(quizMessage(err), "danger"));
   } catch (err) {
     console.error("[SSA quiz generation failed]", {
       status: err?.status,
