@@ -35,7 +35,7 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 - Đóng hộp kế hoạch thì Tổng quan tự tải lại nếu vừa đổi trạng thái nhiệm vụ. Lý do: giấy note và danh sách việc phải khớp với trạng thái mới.
 - Nút chính đổi theo dữ liệu: chưa có tài liệu thì "Tải tài liệu lên", có rồi thì "Mở kế hoạch học". Lý do: dẫn người mới tới bước đầu tiên.
 - `Section <số>` trong tên nhiệm vụ hiện thành `Phần <số>`, chỉ khi khớp đúng mẫu và không sửa dữ liệu. Lý do: backend đặt tên này bằng tiếng Anh.
-- Màu mặc định của môn đổi từ `#b8ff5a` sang `#C8643B`. Môn đang lưu `#b8ff5a` cũng hiện `#C8643B`. Lý do: form cũ tự điền màu đó nên coi như chưa chọn. Mở sửa rồi lưu một môn như vậy sẽ ghi màu mới vào dữ liệu.
+- Màu mặc định của môn đổi từ `#b8ff5a` sang `#C8643B`. Môn đang lưu `#b8ff5a` cũng hiện `#C8643B`. Lý do: form cũ tự điền màu đó nên coi như chưa chọn. **Có chủ ý:** mở sửa rồi lưu một môn như vậy sẽ ghi `#C8643B` vào dữ liệu, dù người dùng không đổi màu. Lý do: lưu đúng màu đang thấy trong form.
 - `npm run check` kiểm tra thêm `scene-kit.js`, `landing-scene.js`, `dashboard-scene.js`. Lý do: đây là các file JS mới.
 
 ## Môn học (chưa commit)
@@ -54,7 +54,7 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 - Xử lý hoặc tạo chỉ mục hỏng thì cũng tải lại danh sách; nếu bấm trong hộp chi tiết thì mở lại chi tiết kèm lý do. Lý do: backend đã đổi trạng thái tài liệu dù báo lỗi.
 - Nút "Tạo chỉ mục AI" (trước là "Embed") bị khóa khi tài liệu chưa `READY`. Lý do: backend luôn từ chối trường hợp này (400).
 - Ô chọn tệp nhận thêm `.md`. Lý do: backend vốn đã hỗ trợ.
-- Gọi thêm `api.listSubjects` để hiện tên môn ở từng tài liệu thay cho kiểu MIME; gọi lỗi thì danh sách vẫn hiện, nhưng các tài liệu đều ghi "Chưa gắn môn học". Lý do: tên môn có ích hơn với người học.
+- Gọi thêm `api.listSubjects` để hiện tên môn ở từng tài liệu thay cho kiểu MIME; gọi lỗi thì danh sách vẫn hiện, chỗ tên môn ghi "—" kèm tooltip "Không tải được danh sách môn". Lý do: tên môn có ích hơn với người học, và không được báo nhầm là chưa gắn môn.
 - Lỗi kỹ thuật của backend được đổi sang tiếng Việt bằng `docErrorText()` trong `views.js`. Câu lỗi lạ hiện thành câu chung. Lý do: người học không hiểu lỗi Tesseract hay Ollama; lỗi gốc vẫn xem được trong phản hồi API.
 - Không tải được đoạn trích thì báo lỗi, không ghi là tài liệu chưa có đoạn trích. Lý do: hai trường hợp này khác nhau.
 

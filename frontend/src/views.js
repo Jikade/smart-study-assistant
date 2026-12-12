@@ -315,24 +315,27 @@ const softName=name=>esc(name).replace(/[_-]/g,'$&<wbr>');
 
 export async function documentsView(){
   // Tên môn chỉ là thông tin phụ: không tải được thì danh sách tài liệu vẫn hiện
-  const [r,subjects]=await Promise.all([api.listDocuments({limit:100,offset:0}),getSubjects().catch(()=>[])]);
+  const [r,subjects]=await Promise.all([api.listDocuments({limit:100,offset:0}),getSubjects().catch(()=>null)]);
   const upload=button('Tải tài liệu lên',{iconName:'plus',attrs:'data-upload-document'});
   const head=pageHeader('','Tài liệu','Tải giáo trình, bài giảng lên để hỏi đáp và tạo quiz, flashcard từ đó.',r.items.length?upload:'');
   if(!r.items.length) return `${head}<div class="paper-empty">${emptyState('Chưa có tài liệu nào','Tải lên một tệp PDF, DOCX hoặc TXT để bắt đầu.',upload)}</div>`;
-  const byId=new Map(subjects.map(s=>[s.id,s]));
+  const byId=subjects&&new Map(subjects.map(s=>[s.id,s]));
   const failed=r.items.filter(isFailed).length;
   return `${head}<section class="folder reveal" aria-label="Danh sách tài liệu"><p class="folder-tab">${r.total??r.items.length} tài liệu${failed?`, ${failed} bị lỗi`:''}</p>
-    <table class="doc-table" role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader">Tên tài liệu</th><th role="columnheader">Trạng thái</th><th role="columnheader">Kích thước</th><th role="columnheader">Số trang</th><th role="columnheader">Cập nhật</th><th role="columnheader"><span class="sr-only">Thao tác</span></th></tr></thead><tbody role="rowgroup">${r.items.map(d=>docRow(d,byId.get(d.subject_id))).join('')}</tbody></table></section>`;
+    <table class="doc-table" role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader">Tên tài liệu</th><th role="columnheader">Trạng thái</th><th role="columnheader">Kích thước</th><th role="columnheader">Số trang</th><th role="columnheader">Cập nhật</th><th role="columnheader"><span class="sr-only">Thao tác</span></th></tr></thead><tbody role="rowgroup">${r.items.map(d=>docRow(d,byId)).join('')}</tbody></table></section>`;
 }
 
-function docRow(d,subject){
+// byId là null khi không tải được danh sách môn
+function docRow(d,byId){
+  const subject=byId?.get(d.subject_id);
+  const noSubject=byId?'<small>Chưa gắn môn học</small>':'<small title="Không tải được danh sách môn"><span aria-hidden="true">—</span><span class="sr-only">Không tải được danh sách môn</span></small>';
   const name=esc(d.original_name), status=String(d.status).toUpperCase();
   // Tài liệu chưa dùng được thì nút xử lý có chữ, vì đó là việc cần làm tiếp
   const todo={UPLOADED:'Xử lý',FAILED:'Xử lý lại'}[status];
   const process=todo
     ?`<button class="btn btn-soft btn-sm" data-process-doc="${d.id}" aria-label="${todo} ${name}">${todo}</button>`
     :`<button class="icon-btn" title="Xử lý lại" aria-label="Xử lý lại ${name}" data-process-doc="${d.id}">${icon('refresh')}</button>`;
-  return `<tr role="row"><td role="cell"><div class="doc-name"><span class="file-chip" aria-hidden="true">${docExt(d)}</span><div><strong title="${name}">${softName(d.original_name)}</strong>${subject?`<small><i style="--c:${subjectColor(subject)}"></i>${esc(subject.name)}</small>`:'<small>Chưa gắn môn học</small>'}${d.processing_error||isFailed(d)?`<p class="doc-error">${esc(docErrorText(d.processing_error))}</p>`:''}</div></div></td>
+  return `<tr role="row"><td role="cell"><div class="doc-name"><span class="file-chip" aria-hidden="true">${docExt(d)}</span><div><strong title="${name}">${softName(d.original_name)}</strong>${subject?`<small><i style="--c:${subjectColor(subject)}"></i>${esc(subject.name)}</small>`:noSubject}${d.processing_error||isFailed(d)?`<p class="doc-error">${esc(docErrorText(d.processing_error))}</p>`:''}</div></div></td>
     <td role="cell">${badge(d.status,statusTone(d.status))}</td><td role="cell" data-label="Kích thước">${fmtBytes(d.file_size_bytes)}</td><td role="cell" data-label="Số trang"${d.page_count?'':' class="no-pages"'}>${d.page_count||'—'}</td><td role="cell" data-label="Cập nhật">${fmtDate(d.updated_at)}</td>
     <td role="cell"><div class="table-actions">${process}<button class="icon-btn" title="Xem chi tiết" aria-label="Xem chi tiết ${name}" data-doc-id="${d.id}">${icon('arrow')}</button><button class="icon-btn danger" data-delete-doc="${d.id}" title="Xóa tài liệu" aria-label="Xóa ${name}">${icon('trash')}</button></div></td></tr>`;
 }
