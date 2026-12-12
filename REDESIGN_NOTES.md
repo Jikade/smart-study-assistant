@@ -163,7 +163,7 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 - Nhãn "Public" ở Developer giữ nguyên tiếng Anh như `main`. Lý do: bảng dịch `LABELS` đã đổi nhầm nó thành "Công khai".
 - Địa chỉ sai thì ghi "Không có trang nào ở địa chỉ …" thay cho chỉ ghi địa chỉ.
 
-## Mobile: nền tảng (lượt M1, chưa commit)
+## Mobile: nền tảng (lượt M1, commit `0826427`)
 
 - Nhúng font vào `assets/fonts`: Bricolage Grotesque 700, Be Vietnam Pro 400, 500, 600, 700, khoảng 575 KB, kèm giấy phép OFL. Không thêm package nào. Lý do: cùng chữ với web và không cần mạng.
 - Thêm `assets/textures/grain.png` (15 KB) làm vân giấy dùng chung.
@@ -174,8 +174,21 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 - `CountUp` có dấu chấm ngăn hàng nghìn, ví dụ 1.340.
 - Thanh điều hướng tự vẽ thay cho `NavigationBar`, vẫn 5 tab, thứ tự và nhãn như cũ. Trình đọc màn hình vẫn nhận ra tab đang chọn.
 - Ba nút chọn giao diện sáng, tự động, tối có thêm tooltip. Lý do: chúng chỉ có hình.
-- Trang chủ và Cá nhân mới đổi màu và cỡ chữ, bố cục chưa làm lại. Bỏ dòng "CHÀO MỪNG TRỞ LẠI" trên lời chào.
+- Bỏ dòng "CHÀO MỪNG TRỞ LẠI" trên lời chào.
 - `test/widget_test.dart` hỏng sẵn từ `main` (gọi `MyApp`), không sửa. Chạy `flutter test` cả thư mục thì lỗi biên dịch này kéo theo báo lỗi nạp `advanced_test.dart`; chạy riêng các file còn lại thì đạt 9 trên 9.
+
+## Mobile: Đăng nhập, Trang chủ, Cá nhân (lượt M2, chưa commit)
+
+- Thêm `lib/widgets/desk.dart`: cảnh bàn học vẽ bằng `CustomPainter`, dùng chung cho Đăng nhập, lỗi kết nối, màn hình chờ và Trang chủ. Không thêm package hay ảnh nào.
+- Đăng nhập: lỗi từ máy chủ đổi thành câu tiếng Việt theo mã 401, 403, 404, 409, 422, mất mạng và lỗi khác. Lý do: trước đây hiện nguyên văn tiếng Anh và chi tiết kỹ thuật.
+- Lỗi kết nối lúc mở app: vẫn 3 nút cũ. Tiêu đề theo nguyên nhân (mất kết nối, hết phiên, máy chủ lỗi), còn địa chỉ đang dùng và gợi ý IP; bỏ dòng chi tiết ngoại lệ.
+- Sửa lỗi có sẵn từ `main`: nút "Cấu hình địa chỉ API" ở màn hình lỗi kết nối dùng context nằm trên `MaterialApp` nên không mở được hộp thoại. Đã bọc `Builder` trong `main.dart`.
+- `HomeScreen` đổi từ `StatelessWidget` sang `StatefulWidget`, constructor giữ nguyên. Lý do: lịch, chậu cây và khối Nhịp học dùng chung một lần gọi `/gamification/me`.
+- Trang chủ gọi thêm `GET /subjects?limit=200`, cùng lời gọi với trang Môn học. Lý do: cần tên và màu môn cho giá sách. Gọi lỗi thì trang vẫn hiện và vẫn mở được Môn học.
+- Ô "Môn học" cũ chuyển thành giá sách. Bấm tiêu đề hay gáy sách nào cũng mở trang Môn học như ô cũ, không mở thẳng từng môn. Lý do: mở thẳng là lối tắt mới.
+- "Hôm nay học gì" lấy câu chữ từ `last_study_date` và chuỗi học; nút vẫn là "Bắt đầu trò chuyện". Chưa hiện nhiệm vụ như trên web vì Trang chủ cũ không tải kế hoạch học.
+- Cá nhân: các mục gom thành hai nhóm Học tập và Cài đặt, đích đến như cũ. Ba nút giao diện có chữ Sáng, Tự động, Tối thay cho hình. Không có ảnh đại diện thì hiện chữ cái đầu của tên, giống web.
+- Nội dung các tab chạy xuống dưới thanh điều hướng nổi; lề cuối trang tính theo chiều cao thật của thanh này. Lý do: lề cố định 120 có thể bị che trên máy có thanh điều hướng 3 nút.
 
 ## Nút và thao tác mới được giữ lại có chủ ý
 
