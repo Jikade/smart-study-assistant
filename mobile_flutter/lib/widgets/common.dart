@@ -512,6 +512,42 @@ String dateText(Object? iso, {bool time = false}) {
 /// Sắc thái của nhãn trạng thái.
 enum Tone { good, warn, bad, idle }
 
+/// Nhãn tiếng Việt của giá trị máy chủ trả về, giữ khớp với LABELS trong frontend/src/ui.js.
+const _labels = {
+  'READY': 'Sẵn sàng',
+  'DRAFT': 'Bản nháp',
+  'PUBLISHED': 'Đã xuất bản',
+  'ACTIVE': 'Đang dùng',
+  'ARCHIVED': 'Đã lưu trữ',
+  'HIDDEN': 'Đã ẩn',
+  'REMOVED': 'Đã gỡ',
+  'EASY': 'Dễ',
+  'MEDIUM': 'Vừa',
+  'HARD': 'Khó',
+  'MIXED': 'Trộn',
+  'AI': 'Tạo bằng AI',
+  'AI_V5': 'Bám sát tài liệu',
+  'V5_DETERMINISTIC': 'Bám sát tài liệu',
+  'WEAK_TOPIC': 'Chủ đề yếu',
+  'ADAPTIVE': 'Thích ứng',
+  'DUE_REVIEW': 'Đến hạn ôn',
+  'MANUAL': 'Tự tạo',
+  'IMPORTED': 'Nhập từ tệp',
+  'FORKED': 'Sao chép',
+  'PUBLIC': 'Công khai',
+  'UNLISTED': 'Ai có liên kết',
+  'PRIVATE': 'Riêng tư',
+};
+
+String labelOf(Object? value) =>
+    _labels['$value'.toUpperCase()] ?? 'Chưa rõ';
+
+Tone statusTone(Object? value) => switch ('$value'.toUpperCase()) {
+      'READY' || 'ACTIVE' || 'PUBLISHED' => Tone.good,
+      'REMOVED' => Tone.bad,
+      _ => Tone.idle
+    };
+
 /// Nhãn trạng thái: luôn có hình đi kèm chữ, không chỉ dựa vào màu.
 class StatusBadge extends StatelessWidget {
   const StatusBadge(this.text, {super.key, this.tone = Tone.idle});

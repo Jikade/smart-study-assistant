@@ -977,6 +977,9 @@ const optionList=(items,value)=>items.map(([v,text])=>`<option value="${v}" ${v=
 const LEVELS=[['MEDIUM','Vừa'],['EASY','Dễ'],['HARD','Khó']], VISIBILITIES=[['PRIVATE','Riêng tư'],['UNLISTED','Ai có liên kết'],['PUBLIC','Công khai']];
 
 // values: giá trị đã nhập lần trước, dùng khi mở lại form sau một lần tạo hỏng
+// Chỉ ba kiểu này bắt buộc chọn môn, theo quiz_service.py ở backend
+export const needsSubject=mode=>['weak','adaptive','due'].includes(mode);
+
 export async function generateQuizModal(values={}){
   const x={mode:'v5',title:'Quiz ôn tập',subject_id:selectedSubject(),document_ids:[],question_count:5,difficulty:'MEDIUM',subject_family:'general',max_per_section:2,duration_minutes:15,visibility:'PRIVATE',...values};
   const [subjectHtml,ready]=await Promise.all([subjectSelect('subject_id',x.subject_id,false),readyDocs()]);
@@ -1000,7 +1003,9 @@ export async function generateQuizModal(values={}){
     const v5=e.mode.value==='v5', subject=e.subject_id.value;
     form.querySelectorAll('[data-v5-only]').forEach(el=>{el.hidden=!v5;});
     e.question_count.max=v5?5:50;
-    form.querySelector('[data-subject-note]').textContent=e.mode.value==='normal'?'(không bắt buộc)':'';
+    const must=needsSubject(e.mode.value);
+    form.querySelector('[data-subject-note]').textContent=must?'':'(không bắt buộc)';
+    e.subject_id.options[0].textContent=must?'Chọn môn học':'Không gắn môn học';
     const {shown,picked:n}=filterDocs(form,subject);
     scope.textContent=!ready.length?'Bạn chưa có tài liệu nào sẵn sàng. Hãy tải lên và xử lý tài liệu trước.'
       :!shown?'Môn này chưa có tài liệu nào sẵn sàng.'

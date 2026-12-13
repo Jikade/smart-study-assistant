@@ -83,6 +83,7 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 - Form tạo bằng AI chỉ hiện tài liệu thuộc môn đã chọn. Lý do: backend từ chối (403) tài liệu của môn khác.
 - Tài liệu chọn bằng ô đánh dấu thay cho `<select multiple>`, vẫn là `name="document_ids"`. Kiểu tạo là nhóm nút chọn, vẫn là `name="mode"` với 5 giá trị cũ.
 - Số câu tối đa là 5 với kiểu Bám sát tài liệu (V5), 50 với bốn kiểu còn lại. Lý do: đúng theo schema; trước đây ô nhập chặn ở 5 cho mọi kiểu.
+- Chỉ ba kiểu Chủ đề yếu, Thích ứng, Đến hạn ôn bắt buộc chọn môn (`needsSubject()` trong `views.js`). Lý do: backend chỉ báo "subject_id is required" cho ba kiểu này. Ở commit `9a66032` web bắt buộc nhầm cả kiểu Bám sát tài liệu (V5); đã sửa trong lượt M4 của mobile, chưa commit. Không chọn môn thì danh sách hiện mọi tài liệu đã sẵn sàng.
 - Các ô chỉ V5 dùng (nhóm môn, số câu mỗi phần, quyền xem) ẩn đi ở kiểu khác. Lý do: bốn kiểu kia không gửi các giá trị này.
 - Bỏ trống tiêu đề thì báo lỗi ngay dưới ô; thiếu môn hoặc tài liệu cũng vậy, không gửi yêu cầu. Lý do: trước đây phải chờ hộp lỗi.
 - Đóng form trong lúc AI đang soạn thì việc tạo vẫn chạy, xong có thông báo nhanh. Lý do: có thể mất vài phút.
@@ -190,7 +191,7 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 - Cá nhân: các mục gom thành hai nhóm Học tập và Cài đặt, đích đến như cũ. Ba nút giao diện có chữ Sáng, Tự động, Tối thay cho hình. Không có ảnh đại diện thì hiện chữ cái đầu của tên, giống web.
 - Nội dung các tab chạy xuống dưới thanh điều hướng nổi; lề cuối trang tính theo chiều cao thật của thanh này. Lý do: lề cố định 120 có thể bị che trên máy có thanh điều hướng 3 nút.
 
-## Mobile: Tài liệu, Môn học, Trợ lý AI (lượt M3, chưa commit)
+## Mobile: Tài liệu, Môn học, Trợ lý AI (lượt M3, commit `a6eec0a`)
 
 Dùng chung, áp dụng cho mọi màn hình kể cả các màn hình chưa làm lại:
 
@@ -206,7 +207,7 @@ Tài liệu:
 
 Môn học:
 
-- Bìa vở lấy màu từ `color_hex`. Tạo môn trên điện thoại vẫn gửi màu cố định `#6654D9` như cũ, nên môn tạo từ đây đều màu tím; đổi màu ở web. Lý do: thêm ô chọn màu là tính năng mới.
+- Bìa vở lấy màu từ `color_hex`. Từ lượt M4, tạo môn trên điện thoại gửi `#C8643B` thay cho `#6654D9`. Lý do: cùng màu mặc định với web. Môn đã tạo trước đó giữ màu tím; muốn đổi màu thì dùng web, vì thêm ô chọn màu là tính năng mới.
 - Tên môn dài tối đa 150 ký tự; lỗi 404, 409, 422 có câu tiếng Việt.
 - Hộp xóa nói rõ phần nào được giữ, phần nào mất. Mức nắm vững có nhãn tiếng Việt kèm màu và icon.
 
@@ -220,6 +221,35 @@ Trợ lý AI:
 - Rời một cuộc trò chuyện thì danh sách được tải lại. Lý do: thời gian trên tờ ghi chú đã cũ.
 - Danh sách tài liệu và cuộc trò chuyện không ghi tên môn như web. Lý do: cần gọi thêm API mà màn hình cũ không gọi.
 
+## Mobile: Quiz, Flashcard (lượt M4, chưa commit)
+
+Dùng chung:
+
+- `labelOf()` và `statusTone()` trong `common.dart` dịch độ khó, cách tạo, trạng thái, quyền xem. Bảng chữ giữ khớp với `LABELS` trong `frontend/src/ui.js`; giá trị lạ hiện "Chưa rõ".
+- Sửa lỗi có sẵn từ `main`: các form tạo quiz và bộ thẻ nằm trong `ListView` nên ô đã cuộn khỏi màn hình không được kiểm tra, có thể gửi đi khi còn thiếu. Giờ kiểm tra đủ mọi ô và cuộn tới ô sai đầu tiên.
+
+Tạo quiz và bộ thẻ:
+
+- Kiểu tạo là nhóm thẻ chọn có mô tả, thay cho danh sách thả xuống; vẫn 5 kiểu và 5 địa chỉ API cũ.
+- Chỉ ba kiểu Chủ đề yếu, Thích ứng, Đến hạn ôn bắt buộc chọn môn, đúng theo backend và giống web. Trên `main` thì ngược lại: kiểu Bám sát tài liệu bắt buộc, còn ba kiểu kia gửi đi rồi mới bị máy chủ từ chối.
+- Lỗi của AI hiện ngay trong form kèm cách khắc phục, giá trị đã nhập còn nguyên. `_quizError()` và `_deckError()` trong `learning.dart` viết theo hai hàm cùng loại trong `frontend/src/app.js`; sửa một bên thì sửa cả bên kia.
+- Đang tạo thì có đếm giây và khóa hai nút gửi. Quay lại màn hình trước thì việc tạo vẫn chạy, xong có thông báo nhanh. Lý do: AI có thể mất vài phút.
+- Xem trước quiz bỏ tên engine, số kiến thức và số blueprint. Lý do: đây là thông số nội bộ.
+- Đang nhập quiz hoặc bộ thẻ thủ công mà thoát thì được hỏi lại. Lý do: trước đây mất hết những gì đã nhập.
+- Không thêm ô độ khó và cách nhập JSON như web. Lý do: màn hình cũ không có.
+
+Làm bài và kết quả:
+
+- Đồng hồ tính từ lúc mở bài theo giờ máy, không theo `started_at`. Lý do: giống web, và giờ của điện thoại lệch với máy chủ thì hết giờ sai lúc. Hết giờ vẫn khóa đáp án như cũ và không tự nộp.
+- Hộp hỏi trước khi nộp ghi số câu còn trống; chọn "Làm tiếp" thì về câu trống đầu tiên.
+- Nộp hỏng thì lý do hiện ngay trên thanh nút, đáp án còn nguyên.
+- Thêm dải số câu ở màn hình làm bài và kết quả, như mục đã duyệt của web. Kết quả có thêm điểm từng câu và trạng thái bỏ trống tách khỏi sai.
+
+Ôn thẻ:
+
+- Thẻ lật 3D quanh trục dọc; tắt khi máy bật giảm chuyển động. Nút "Học lại" đổi thành "Quên" như web; `rating` vẫn là 0 đến 3.
+- Đã xem đáp án thì nút chấm ở lại, kể cả khi lật về câu hỏi. Gợi ý của thẻ hiện ở mặt câu hỏi. Ôn xong có số thẻ theo từng mức.
+
 ## Nút và thao tác mới được giữ lại có chủ ý
 
 Trang cũ không có các nút này. Đã rà soát so với `main` và duyệt giữ; ngoài danh sách này không thêm nút mới (quy tắc ở mục 10 `DESIGN_BRIEF.md`).
@@ -229,7 +259,7 @@ Trang cũ không có các nút này. Đã rà soát so với `main` và duyệt 
 - Tổng quan: "Mở kế hoạch học", giấy note nhiệm vụ, từng dòng việc hôm nay và "Xem thêm nhiệm vụ". Lý do: đều là cùng một hành động mở kế hoạch.
 - Môn học: 8 ô màu bìa để chọn nhanh, ô chọn màu cũ vẫn còn.
 - AI Chat: "Gửi lại câu hỏi" (cả web và mobile) và "Thử lại" khi lỗi; nút về danh sách trên điện thoại.
-- Quiz: "Sửa và thử lại" trong hộp lỗi; ô số câu ở trang kết quả; khi làm bài có câu trước, câu tiếp, ô số câu và các nút hỏi lại trước khi nộp hoặc thoát; quiz thủ công có thêm câu, xóa câu, đổi giữa nhập từng câu và JSON.
+- Quiz (mobile chỉ có ô số câu và các hộp hỏi lại; câu trước, câu tiếp, thêm câu, xóa câu đã có từ trước): "Sửa và thử lại" trong hộp lỗi; ô số câu ở trang kết quả; khi làm bài có câu trước, câu tiếp, ô số câu và các nút hỏi lại trước khi nộp hoặc thoát; quiz thủ công có thêm câu, xóa câu, đổi giữa nhập từng câu và JSON.
 - Flashcards: "Xem lại câu hỏi" khi đang ôn.
 - Kế hoạch: mở hoặc gập các ngày đã qua.
 - Phân tích: "Xem thêm" ở các danh sách dài.

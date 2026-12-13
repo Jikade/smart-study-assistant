@@ -19,6 +19,7 @@ import {
   uploadModal,
   conversationModal,
   generateQuizModal,
+  needsSubject,
   manualQuizModal,
   readManualQuestions,
   generateDeckModal,
@@ -378,6 +379,9 @@ function bindModalEvents() {
     form?.addEventListener("input", (e) => {
       if (id !== "manual-quiz-form" || e.target.name === "title")
         fieldError(form, e.target.name, "");
+      // Đổi kiểu tạo quiz thì điều kiện môn và tài liệu cũng đổi, bỏ lỗi của kiểu trước
+      if (e.target.name === "mode")
+        ["subject_id", "document_ids"].forEach((n) => fieldError(form, n, ""));
       formError(form, "");
     });
   }
@@ -960,7 +964,7 @@ function checkQuizForm(form, x) {
   const errors = {
     title: x.title ? "" : "Nhập tiêu đề quiz",
     subject_id:
-      x.subject_id || x.mode === "normal" ? "" : "Kiểu tạo này cần chọn môn học",
+      x.subject_id || !needsSubject(x.mode) ? "" : "Kiểu tạo này cần chọn môn học",
     document_ids: !v5
       ? ""
       : !x.document_ids.length

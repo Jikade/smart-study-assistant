@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import '../core/api.dart';
 import '../core/theme.dart';
+import '../core/tokens.dart';
 import '../widgets/common.dart';
 
 /// Các tính năng nâng cao của web được đưa sang mobile: analytics, xuất file,
@@ -28,7 +29,7 @@ class _SubjectFieldState extends State<SubjectField> {
     return DropdownButtonFormField<int?>(
       value: list.any((s) => s['id'] == value) ? value : null,
       isExpanded: true,
-      decoration: InputDecoration(labelText: widget.required ? 'Môn học' : 'Môn học (tuỳ chọn)', helperText: snap.hasError ? 'Không tải được môn học: ${snap.error}' : null),
+      decoration: InputDecoration(labelText: widget.required ? 'Môn học' : 'Môn học (không bắt buộc)', helperMaxLines: 3, helperText: snap.hasError ? 'Chưa tải được danh sách môn. ${serverMessage(snap.error!)}' : snap.hasData && list.isEmpty && widget.required ? 'Bạn chưa có môn học nào. Hãy tạo môn ở mục Môn học trước.' : null),
       items: [if (!widget.required) const DropdownMenuItem<int?>(value: null, child: Text('Không gắn môn học')), for (final s in list) DropdownMenuItem<int?>(value: s['id'] as int, child: Text('${s['name']}', overflow: TextOverflow.ellipsis))],
       validator: (v) => widget.required && v == null ? 'Chọn môn học' : null,
       onChanged: (v) { setState(() => value = v); widget.onChanged(v); },
@@ -204,108 +205,615 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 }
 
 // ---------------------------------------------------- Manual quiz / flashcard
-const _visibilities = {'PRIVATE': 'Riêng tư', 'UNLISTED': 'Không công khai', 'PUBLIC': 'Công khai'};
+
+/// Kiểm tra form, còn lỗi thì cuộn tới ô sai trên cùng. Trả về true nếu hợp lệ.
+bool checkForm(GlobalKey<FormState> form) {
+  final wrong = form.currentState!.validateGranularly();
+  if (wrong.isEmpty) return true;
+  double top(FormFieldState<Object?> f) =>
+      (f.context.findRenderObject() as RenderBox).localToGlobal(Offset.zero).dy;
+  final first = wrong.reduce((a, b) => top(a) <= top(b) ? a : b);
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (first.mounted) _scrollTo(first.context, .15);
+  });
+  return false;
+}
+
+/// Cuộn tới widget mang [key] sau khi màn hình vẽ xong.
+void showKey(GlobalKey key, {double alignment = .15}) =>
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final context = key.currentContext;
+      if (context != null && context.mounted) _scrollTo(context, alignment);
+    });
+
+void _scrollTo(BuildContext context, double alignment) =>
+    Scrollable.ensureVisible(
+      context,
+      alignment: alignment,
+      duration: motion(context, StudyMotion.lift),
+      curve: StudyMotion.ease,
+    );
+
+/// Bộ đếm ký tự chỉ hiện khi gần chạm giới hạn.
+Widget? lateCounter(
+  BuildContext context, {
+  required int currentLength,
+  required bool isFocused,
+  required int? maxLength,
+}) => maxLength != null && currentLength > maxLength * .8
+    ? Text('$currentLength/$maxLength')
+    : null;
+
+String? minutesProblem(String? v) {
+  if (v == null || v.trim().isEmpty) return null;
+  final n = int.tryParse(v.trim());
+  return n == null || n < 1 ? 'Nhập số phút từ 1 trở lên, hoặc để trống' : null;
+}
+
+String? _required(String? v) =>
+    v == null || v.trim().isEmpty ? 'Không được để trống' : null;
+
+/// Ô chọn quyền xem.
+class VisibilityField extends StatelessWidget {
+  const VisibilityField({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+  final String value;
+  final ValueChanged<String> onChanged;
+  @override
+  Widget build(BuildContext context) => DropdownButtonFormField<String>(
+    value: value,
+    isExpanded: true,
+    decoration: const InputDecoration(labelText: 'Quyền xem'),
+    items: [
+      for (final v in const ['PRIVATE', 'UNLISTED', 'PUBLIC'])
+        DropdownMenuItem(value: v, child: Text(labelOf(v))),
+    ],
+    onChanged: (v) => onChanged(v!),
+  );
+}
+
+/// Khung chung của hai form nhập tay: hỏi lại trước khi bỏ những gì đã nhập.
+class _ManualForm extends StatelessWidget {
+  const _ManualForm({
+    required this.form,
+    required this.title,
+    required this.dirty,
+    required this.checked,
+    required this.onEdit,
+    required this.children,
+  });
+  final GlobalKey<FormState> form;
+  final String title;
+  final bool dirty, checked;
+  final VoidCallback onEdit;
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !dirty,
+    onPopInvokedWithResult: (didPop, _) async {
+      if (didPop) return;
+      if (await confirm(
+            context,
+            'Những gì đã nhập sẽ mất.',
+            title: 'Thoát mà chưa tạo?',
+            ok: 'Thoát, bỏ nội dung',
+            cancel: 'Nhập tiếp',
+            danger: true,
+          ) &&
+          context.mounted) {
+        Navigator.pop(context);
+      }
+    },
+    child: Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: Form(
+        key: form,
+        onChanged: onEdit,
+        autovalidateMode: checked
+            ? AutovalidateMode.onUserInteraction
+            : AutovalidateMode.disabled,
+        // Không dùng ListView: ô đã cuộn khỏi màn hình sẽ không được kiểm tra
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            12,
+            20,
+            MediaQuery.paddingOf(context).bottom + 24,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Đầu mỗi tờ câu hỏi hoặc thẻ: số thứ tự và nút xóa.
+Widget _draftHead(
+  BuildContext context,
+  String name,
+  String removeTip,
+  VoidCallback? onRemove,
+) => ConstrainedBox(
+  constraints: const BoxConstraints(minHeight: 48),
+  child: Row(
+    children: [
+      Expanded(
+        child: Text(name, style: Theme.of(context).textTheme.headlineSmall),
+      ),
+      if (onRemove != null)
+        IconButton(
+          tooltip: removeTip,
+          color: StudyColors.of(context).brickDeep,
+          icon: const Icon(Icons.delete_outline),
+          onPressed: onRemove,
+        ),
+    ],
+  ),
+);
 
 class _QuestionDraft {
   final text = TextEditingController(), explanation = TextEditingController();
   final options = List.generate(4, (_) => TextEditingController());
   int correct = 0;
-  void dispose() { text.dispose(); explanation.dispose(); for (final o in options) { o.dispose(); } }
+  void dispose() {
+    text.dispose();
+    explanation.dispose();
+    for (final o in options) {
+      o.dispose();
+    }
+  }
 }
+
 class ManualQuizScreen extends StatefulWidget {
   const ManualQuizScreen({super.key, required this.api});
   final Api api;
   @override
   State<ManualQuizScreen> createState() => _ManualQuizScreenState();
 }
+
 class _ManualQuizScreenState extends State<ManualQuizScreen> {
   final form = GlobalKey<FormState>();
-  final title = TextEditingController(), description = TextEditingController(), duration = TextEditingController();
+  final title = TextEditingController(),
+      description = TextEditingController(),
+      duration = TextEditingController();
   final questions = [_QuestionDraft()];
   String visibility = 'PRIVATE';
   int? subjectId;
+  bool dirty = false, checked = false;
+
   @override
-  void dispose() { title.dispose(); description.dispose(); duration.dispose(); for (final q in questions) { q.dispose(); } super.dispose(); }
-  String? _required(String? v) => v == null || v.trim().isEmpty ? 'Không được để trống' : null;
+  void dispose() {
+    title.dispose();
+    description.dispose();
+    duration.dispose();
+    for (final q in questions) {
+      q.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _create() async {
+    setState(() => checked = true);
+    if (!checkForm(form)) return;
+    await widget.api.post('/quizzes', {
+      'title': title.text.trim(),
+      if (description.text.trim().isNotEmpty)
+        'description': description.text.trim(),
+      'subject_id': subjectId,
+      'visibility': visibility,
+      if (duration.text.trim().isNotEmpty)
+        'duration_minutes': int.parse(duration.text.trim()),
+      'document_ids': <int>[],
+      'questions': [
+        for (final q in questions)
+          {
+            'question_text': q.text.text.trim(),
+            'points': 1,
+            if (q.explanation.text.trim().isNotEmpty)
+              'explanation': q.explanation.text.trim(),
+            'options': [
+              for (var i = 0; i < 4; i++)
+                {
+                  'option_key': 'ABCD'[i],
+                  'option_text': q.options[i].text.trim(),
+                  'is_correct': q.correct == i,
+                  'position': i + 1,
+                },
+            ],
+          },
+      ],
+    });
+    if (mounted) {
+      toast(context, 'Đã tạo quiz');
+      Navigator.pop(context, true);
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: const Text('Tạo quiz thủ công')), body: Form(key: form, child: ListView(padding: const EdgeInsets.all(20), children: [
-    TextFormField(controller: title, maxLength: 300, decoration: const InputDecoration(labelText: 'Tiêu đề'), validator: _required),
-    TextFormField(controller: description, maxLines: 2, decoration: const InputDecoration(labelText: 'Mô tả (tuỳ chọn)')), const SizedBox(height: 16),
-    SubjectField(api: widget.api, onChanged: (v) => subjectId = v), const SizedBox(height: 16),
-    DropdownButtonFormField<String>(value: visibility, decoration: const InputDecoration(labelText: 'Quyền xem'), items: [for (final e in _visibilities.entries) DropdownMenuItem(value: e.key, child: Text(e.value))], onChanged: (v) => setState(() => visibility = v!)), const SizedBox(height: 16),
-    TextFormField(controller: duration, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Thời lượng (phút, tuỳ chọn)'), validator: (v) { if (v == null || v.trim().isEmpty) return null; final n = int.tryParse(v); return n == null || n < 1 ? 'Nhập số phút ≥ 1' : null; }),
-    const SizedBox(height: 24), const Heading('Câu hỏi'),
-    for (final e in questions.indexed) Padding(padding: const EdgeInsets.only(bottom: 16), child: Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [Text('Câu ${e.$1 + 1}', style: const TextStyle(color: brand, fontWeight: FontWeight.w700)), const Spacer(), if (questions.length > 1) IconButton(tooltip: 'Xoá câu', icon: const Icon(Icons.delete_outline), onPressed: () => setState(() => questions.removeAt(e.$1).dispose()))]),
-      TextFormField(controller: e.$2.text, maxLines: 2, decoration: const InputDecoration(labelText: 'Nội dung câu hỏi'), validator: _required),
-      for (final i in List.generate(4, (i) => i)) Row(children: [
-        Radio<int>(value: i, groupValue: e.$2.correct, onChanged: (v) => setState(() => e.$2.correct = v!)),
-        Expanded(child: TextFormField(controller: e.$2.options[i], decoration: InputDecoration(labelText: 'Đáp án ${'ABCD'[i]}${e.$2.correct == i ? ' (đúng)' : ''}'), validator: _required)),
-      ]),
-      TextFormField(controller: e.$2.explanation, maxLines: 2, decoration: const InputDecoration(labelText: 'Giải thích (tuỳ chọn)')),
-    ]))),
-    OutlinedButton.icon(onPressed: () => setState(() => questions.add(_QuestionDraft())), icon: const Icon(Icons.add), label: const Text('Thêm câu hỏi')), const SizedBox(height: 20),
-    ActionButton(label: 'Tạo quiz', icon: Icons.check, action: () async {
-      if (!form.currentState!.validate()) return;
-      await widget.api.post('/quizzes', {
-        'title': title.text.trim(), if (description.text.trim().isNotEmpty) 'description': description.text.trim(),
-        'subject_id': subjectId, 'visibility': visibility,
-        if (duration.text.trim().isNotEmpty) 'duration_minutes': int.parse(duration.text.trim()),
-        'document_ids': <int>[],
-        'questions': [for (final q in questions) {
-          'question_text': q.text.text.trim(), 'points': 1,
-          if (q.explanation.text.trim().isNotEmpty) 'explanation': q.explanation.text.trim(),
-          'options': [for (var i = 0; i < 4; i++) {'option_key': 'ABCD'[i], 'option_text': q.options[i].text.trim(), 'is_correct': q.correct == i, 'position': i + 1}],
-        }],
-      });
-      if (context.mounted) { toast(context, 'Đã tạo quiz'); Navigator.pop(context, true); }
-    }),
-  ])));
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    const gap = SizedBox(height: 16);
+    return _ManualForm(
+      form: form,
+      title: 'Tạo quiz thủ công',
+      dirty: dirty,
+      checked: checked,
+      onEdit: () => setState(() => dirty = true),
+      children: [
+        TextFormField(
+          controller: title,
+          maxLength: 300,
+          buildCounter: lateCounter,
+          decoration: const InputDecoration(labelText: 'Tên quiz'),
+          validator: _required,
+        ),
+        gap,
+        TextFormField(
+          controller: description,
+          minLines: 1,
+          maxLines: 3,
+          decoration: const InputDecoration(
+            labelText: 'Mô tả (không bắt buộc)',
+          ),
+        ),
+        gap,
+        SubjectField(api: widget.api, onChanged: (v) => subjectId = v),
+        gap,
+        VisibilityField(
+          value: visibility,
+          onChanged: (v) => setState(() => visibility = v),
+        ),
+        gap,
+        TextFormField(
+          controller: duration,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(
+            labelText: 'Thời lượng (phút)',
+            helperText: 'Để trống là không giới hạn.',
+          ),
+          validator: minutesProblem,
+        ),
+        const SizedBox(height: 28),
+        Text('Câu hỏi', style: text.headlineMedium),
+        const SizedBox(height: 4),
+        Text(
+          'Bấm vào chữ cái để chọn đáp án đúng.',
+          style: text.bodyMedium!.copyWith(
+            color: StudyColors.of(context).inkSoft,
+          ),
+        ),
+        const SizedBox(height: 12),
+        for (final (i, q) in questions.indexed)
+          Padding(
+            key: ObjectKey(q),
+            padding: const EdgeInsets.only(bottom: 18),
+            child: _question(context, q, i),
+          ),
+        OutlinedButton.icon(
+          onPressed: () => setState(() {
+            questions.add(_QuestionDraft());
+            dirty = true;
+          }),
+          icon: const Icon(Icons.add),
+          label: const Text('Thêm câu hỏi'),
+        ),
+        const SizedBox(height: 24),
+        ActionButton(
+          label: 'Tạo quiz',
+          icon: Icons.check,
+          errorText: (e) => serverMessage(e, const {
+            404: 'Môn học này không còn nữa. Hãy chọn môn khác.',
+            422: 'Có câu hỏi chưa hợp lệ. Mỗi câu cần nội dung, đủ 4 đáp án và một đáp án đúng.',
+          }),
+          action: _create,
+        ),
+      ],
+    );
+  }
+
+  Widget _question(BuildContext context, _QuestionDraft q, int index) {
+    const gap = SizedBox(height: 14);
+    return Panel(
+      padding: 16,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _draftHead(
+            context,
+            'Câu ${index + 1}',
+            'Xóa câu này',
+            questions.length > 1
+                ? () => setState(() {
+                    questions.remove(q);
+                    q.dispose();
+                  })
+                : null,
+          ),
+          TextFormField(
+            controller: q.text,
+            minLines: 2,
+            maxLines: 6,
+            decoration: const InputDecoration(
+              labelText: 'Nội dung câu hỏi',
+              alignLabelWithHint: true,
+            ),
+            validator: _required,
+          ),
+          gap,
+          for (var i = 0; i < 4; i++) ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _CorrectButton(
+                  letter: 'ABCD'[i],
+                  selected: q.correct == i,
+                  onTap: () => setState(() {
+                    q.correct = i;
+                    dirty = true;
+                  }),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextFormField(
+                    controller: q.options[i],
+                    minLines: 1,
+                    maxLines: 4,
+                    decoration: InputDecoration(
+                      labelText:
+                          'Đáp án ${'ABCD'[i]}${q.correct == i ? ' (đúng)' : ''}',
+                    ),
+                    validator: _required,
+                  ),
+                ),
+              ],
+            ),
+            gap,
+          ],
+          TextFormField(
+            controller: q.explanation,
+            minLines: 1,
+            maxLines: 5,
+            decoration: const InputDecoration(
+              labelText: 'Giải thích (không bắt buộc)',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Chữ cái đáp án, bấm để đánh dấu là đáp án đúng.
+class _CorrectButton extends StatelessWidget {
+  const _CorrectButton({
+    required this.letter,
+    required this.selected,
+    required this.onTap,
+  });
+  final String letter;
+  final bool selected;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final c = StudyColors.of(context);
+    return Semantics(
+      checked: selected,
+      inMutuallyExclusiveGroup: true,
+      label: '$letter là đáp án đúng',
+      excludeSemantics: true,
+      onTap: onTap,
+      child: InkResponse(
+        radius: 26,
+        onTap: onTap,
+        child: SizedBox(
+          width: 48,
+          height: 52,
+          child: Center(
+            child: AnimatedContainer(
+              duration: motion(context, StudyMotion.fast),
+              width: 40,
+              height: 40,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: selected ? c.sageDeep : null,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  width: 1.5,
+                  color: selected ? c.sageDeep : c.lineStrong,
+                ),
+              ),
+              child: selected
+                  ? Icon(Icons.check_rounded, color: c.surface)
+                  : Text(
+                      letter,
+                      textScaler: MediaQuery.textScalerOf(context)
+                          .clamp(maxScaleFactor: 1.3),
+                      style: Theme.of(context).textTheme.titleMedium!
+                          .copyWith(height: 1.2),
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _CardDraft {
-  final front = TextEditingController(), back = TextEditingController(), hint = TextEditingController();
-  void dispose() { front.dispose(); back.dispose(); hint.dispose(); }
+  final front = TextEditingController(),
+      back = TextEditingController(),
+      hint = TextEditingController();
+  void dispose() {
+    front.dispose();
+    back.dispose();
+    hint.dispose();
+  }
 }
+
 class ManualDeckScreen extends StatefulWidget {
   const ManualDeckScreen({super.key, required this.api});
   final Api api;
   @override
   State<ManualDeckScreen> createState() => _ManualDeckScreenState();
 }
+
 class _ManualDeckScreenState extends State<ManualDeckScreen> {
   final form = GlobalKey<FormState>();
   final title = TextEditingController(), description = TextEditingController();
   final cards = [_CardDraft()];
   String visibility = 'PRIVATE';
   int? subjectId;
+  bool dirty = false, checked = false;
+
   @override
-  void dispose() { title.dispose(); description.dispose(); for (final c in cards) { c.dispose(); } super.dispose(); }
-  String? _required(String? v) => v == null || v.trim().isEmpty ? 'Không được để trống' : null;
+  void dispose() {
+    title.dispose();
+    description.dispose();
+    for (final c in cards) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _create() async {
+    setState(() => checked = true);
+    if (!checkForm(form)) return;
+    await widget.api.post('/flashcards/decks', {
+      'title': title.text.trim(),
+      if (description.text.trim().isNotEmpty)
+        'description': description.text.trim(),
+      'subject_id': subjectId,
+      'visibility': visibility,
+      'document_ids': <int>[],
+      'cards': [
+        for (final c in cards)
+          {
+            'front_text': c.front.text.trim(),
+            'back_text': c.back.text.trim(),
+            if (c.hint.text.trim().isNotEmpty) 'hint': c.hint.text.trim(),
+          },
+      ],
+    });
+    if (mounted) {
+      toast(context, 'Đã tạo bộ thẻ');
+      Navigator.pop(context, true);
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: const Text('Tạo bộ thẻ thủ công')), body: Form(key: form, child: ListView(padding: const EdgeInsets.all(20), children: [
-    TextFormField(controller: title, maxLength: 300, decoration: const InputDecoration(labelText: 'Tiêu đề'), validator: _required),
-    TextFormField(controller: description, maxLines: 2, decoration: const InputDecoration(labelText: 'Mô tả (tuỳ chọn)')), const SizedBox(height: 16),
-    SubjectField(api: widget.api, onChanged: (v) => subjectId = v), const SizedBox(height: 16),
-    DropdownButtonFormField<String>(value: visibility, decoration: const InputDecoration(labelText: 'Quyền xem'), items: [for (final e in _visibilities.entries) DropdownMenuItem(value: e.key, child: Text(e.value))], onChanged: (v) => setState(() => visibility = v!)),
-    const SizedBox(height: 24), const Heading('Thẻ'),
-    for (final e in cards.indexed) Padding(padding: const EdgeInsets.only(bottom: 16), child: Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [Text('Thẻ ${e.$1 + 1}', style: const TextStyle(color: brand, fontWeight: FontWeight.w700)), const Spacer(), if (cards.length > 1) IconButton(tooltip: 'Xoá thẻ', icon: const Icon(Icons.delete_outline), onPressed: () => setState(() => cards.removeAt(e.$1).dispose()))]),
-      TextFormField(controller: e.$2.front, maxLines: 2, decoration: const InputDecoration(labelText: 'Mặt trước'), validator: _required),
-      TextFormField(controller: e.$2.back, maxLines: 2, decoration: const InputDecoration(labelText: 'Mặt sau'), validator: _required),
-      TextFormField(controller: e.$2.hint, decoration: const InputDecoration(labelText: 'Gợi ý (tuỳ chọn)')),
-    ]))),
-    OutlinedButton.icon(onPressed: () => setState(() => cards.add(_CardDraft())), icon: const Icon(Icons.add), label: const Text('Thêm thẻ')), const SizedBox(height: 20),
-    ActionButton(label: 'Tạo bộ thẻ', icon: Icons.check, action: () async {
-      if (!form.currentState!.validate()) return;
-      await widget.api.post('/flashcards/decks', {
-        'title': title.text.trim(), if (description.text.trim().isNotEmpty) 'description': description.text.trim(),
-        'subject_id': subjectId, 'visibility': visibility, 'document_ids': <int>[],
-        'cards': [for (final c in cards) {'front_text': c.front.text.trim(), 'back_text': c.back.text.trim(), if (c.hint.text.trim().isNotEmpty) 'hint': c.hint.text.trim()}],
-      });
-      if (context.mounted) { toast(context, 'Đã tạo bộ thẻ'); Navigator.pop(context, true); }
-    }),
-  ])));
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    const gap = SizedBox(height: 16);
+    return _ManualForm(
+      form: form,
+      title: 'Tạo bộ thẻ thủ công',
+      dirty: dirty,
+      checked: checked,
+      onEdit: () => setState(() => dirty = true),
+      children: [
+        TextFormField(
+          controller: title,
+          maxLength: 300,
+          buildCounter: lateCounter,
+          decoration: const InputDecoration(labelText: 'Tên bộ thẻ'),
+          validator: _required,
+        ),
+        gap,
+        TextFormField(
+          controller: description,
+          minLines: 1,
+          maxLines: 3,
+          decoration: const InputDecoration(
+            labelText: 'Mô tả (không bắt buộc)',
+          ),
+        ),
+        gap,
+        SubjectField(api: widget.api, onChanged: (v) => subjectId = v),
+        gap,
+        VisibilityField(
+          value: visibility,
+          onChanged: (v) => setState(() => visibility = v),
+        ),
+        const SizedBox(height: 28),
+        Text('Thẻ', style: text.headlineMedium),
+        const SizedBox(height: 12),
+        for (final (i, card) in cards.indexed)
+          Padding(
+            key: ObjectKey(card),
+            padding: const EdgeInsets.only(bottom: 18),
+            child: Panel(
+              padding: 16,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _draftHead(
+                    context,
+                    'Thẻ ${i + 1}',
+                    'Xóa thẻ này',
+                    cards.length > 1
+                        ? () => setState(() {
+                            cards.remove(card);
+                            card.dispose();
+                          })
+                        : null,
+                  ),
+                  TextFormField(
+                    controller: card.front,
+                    minLines: 1,
+                    maxLines: 5,
+                    decoration: const InputDecoration(
+                      labelText: 'Mặt trước (câu hỏi)',
+                    ),
+                    validator: _required,
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: card.back,
+                    minLines: 1,
+                    maxLines: 5,
+                    decoration: const InputDecoration(
+                      labelText: 'Mặt sau (đáp án)',
+                    ),
+                    validator: _required,
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: card.hint,
+                    decoration: const InputDecoration(
+                      labelText: 'Gợi ý (không bắt buộc)',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        OutlinedButton.icon(
+          onPressed: () => setState(() {
+            cards.add(_CardDraft());
+            dirty = true;
+          }),
+          icon: const Icon(Icons.add),
+          label: const Text('Thêm thẻ'),
+        ),
+        const SizedBox(height: 24),
+        ActionButton(
+          label: 'Tạo bộ thẻ',
+          icon: Icons.check,
+          errorText: (e) => serverMessage(e, const {
+            404: 'Môn học này không còn nữa. Hãy chọn môn khác.',
+            422: 'Có thẻ chưa hợp lệ. Mỗi thẻ cần đủ mặt trước và mặt sau.',
+          }),
+          action: _create,
+        ),
+      ],
+    );
+  }
 }
 
 // ------------------------------------------------------------- V5 preview
@@ -313,15 +821,107 @@ class QuizPreviewScreen extends StatelessWidget {
   const QuizPreviewScreen({super.key, required this.data});
   final Json data;
   @override
-  Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: const Text('Xem trước quiz V5')), body: ListView(padding: const EdgeInsets.all(20), children: [
-    Panel(color: brand.withOpacity(.10), child: Text('Engine ${data['engine_version']} • yêu cầu ${data['requested']} • tạo được ${data['generated']}${data['exact'] == true ? ' (đủ số câu)' : ' (chưa đủ số câu)'}\nKiến thức: ${data['knowledge_count']} • Blueprint: ${data['blueprint_count']}')),
-    const SizedBox(height: 8), const Text('Bản xem trước chưa được lưu. Hãy bấm "Tạo nội dung" để lưu quiz.', style: TextStyle(color: muted)), const SizedBox(height: 16),
-    if (rows(data['questions']).isEmpty) const EmptyState(title: 'Không tạo được câu hỏi', message: 'Thử tài liệu READY khác hoặc giảm số câu.'),
-    for (final q in rows(data['questions'])) Padding(padding: const EdgeInsets.only(bottom: 14), child: Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('${q['order']}. ${q['stem']}', style: const TextStyle(fontWeight: FontWeight.w700)), const SizedBox(height: 10),
-      Text('Đáp án: ${q['correct_answer']}', style: const TextStyle(color: Colors.teal)),
-      for (final d in (q['distractors'] as List? ?? [])) Text('• $d'),
-      if (q['evidence'] != null) ...[const Divider(), Text('${q['evidence']}', style: const TextStyle(fontSize: 12, color: muted))],
-    ]))),
-  ]));
+  Widget build(BuildContext context) {
+    final c = StudyColors.of(context), text = Theme.of(context).textTheme;
+    final questions = rows(data['questions']);
+    final soft = text.bodyMedium!.copyWith(color: c.inkSoft);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Xem trước quiz')),
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          8,
+          20,
+          MediaQuery.paddingOf(context).bottom + 24,
+        ),
+        children: [
+          Wrap(
+            children: [
+              StatusBadge(
+                'Soạn được ${data['generated']} trên ${data['requested']} câu',
+                tone: data['exact'] == true ? Tone.good : Tone.warn,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            data['exact'] == true
+                ? 'Bản này chưa được lưu. Quay lại và bấm Tạo quiz để lưu, câu hỏi lúc đó có thể khác.'
+                : 'Chưa đủ số câu nên chưa tạo được quiz. Quay lại, giảm số câu hoặc chọn thêm tài liệu.',
+            style: text.bodyLarge!.copyWith(color: c.inkSoft),
+          ),
+          const SizedBox(height: 20),
+          if (questions.isEmpty)
+            const EmptyState(
+              title: 'Không soạn được câu hỏi',
+              message: 'Thử tài liệu khác có nhiều nội dung hơn.',
+              icon: Icons.quiz_outlined,
+            ),
+          for (final q in questions)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Panel(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Câu ${q['order']}',
+                      style: text.titleSmall!.copyWith(color: c.link),
+                    ),
+                    const SizedBox(height: 6),
+                    Text('${q['stem']}', style: text.titleMedium),
+                    const SizedBox(height: 12),
+                    _option(context, '${q['correct_answer']}', true),
+                    for (final d in q['distractors'] as List? ?? [])
+                      _option(context, '$d', false),
+                    if ('${q['evidence'] ?? ''}'.trim().isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text('Trích từ tài liệu', style: text.titleSmall),
+                      const SizedBox(height: 2),
+                      Text('${q['evidence']}', style: soft),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _option(BuildContext context, String value, bool correct) {
+    final c = StudyColors.of(context), text = Theme.of(context).textTheme;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: correct ? c.sageTint : null,
+        borderRadius: StudyRadius.control,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 3),
+            child: Icon(
+              correct ? Icons.check_rounded : Icons.circle_outlined,
+              size: 18,
+              semanticLabel: correct ? 'Đáp án đúng' : 'Đáp án sai',
+              color: correct ? c.sageDeep : c.lineStrong,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              value,
+              style: text.bodyLarge!.copyWith(
+                color: correct ? c.sageDeep : c.ink,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

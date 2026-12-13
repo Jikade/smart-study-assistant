@@ -26,7 +26,7 @@ class _SubjectsScreenState extends State<SubjectsScreen> {
         context, 'Môn học mới', {'name': 'Tên môn học'},
         ok: 'Tạo môn học', maxLength: 150);
     if (body == null) return;
-    await widget.api.post('/subjects', {...body, 'color_hex': '#6654D9'});
+    await widget.api.post('/subjects', {...body, 'color_hex': '#C8643B'});
     if (mounted) setState(() => revision++);
   }
 
