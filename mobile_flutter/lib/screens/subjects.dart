@@ -319,7 +319,7 @@ class _SubjectDetailState extends State<SubjectDetail> {
     return Padding(
         padding: const EdgeInsets.all(16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('${t['title']}', style: text.titleMedium),
+          Text(topicTitle(t['title']), style: text.titleMedium),
           const SizedBox(height: 8),
           ExcludeSemantics(
               child: LinearProgressIndicator(

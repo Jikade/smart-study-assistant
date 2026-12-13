@@ -83,7 +83,7 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 - Form tạo bằng AI chỉ hiện tài liệu thuộc môn đã chọn. Lý do: backend từ chối (403) tài liệu của môn khác.
 - Tài liệu chọn bằng ô đánh dấu thay cho `<select multiple>`, vẫn là `name="document_ids"`. Kiểu tạo là nhóm nút chọn, vẫn là `name="mode"` với 5 giá trị cũ.
 - Số câu tối đa là 5 với kiểu Bám sát tài liệu (V5), 50 với bốn kiểu còn lại. Lý do: đúng theo schema; trước đây ô nhập chặn ở 5 cho mọi kiểu.
-- Chỉ ba kiểu Chủ đề yếu, Thích ứng, Đến hạn ôn bắt buộc chọn môn (`needsSubject()` trong `views.js`). Lý do: backend chỉ báo "subject_id is required" cho ba kiểu này. Ở commit `9a66032` web bắt buộc nhầm cả kiểu Bám sát tài liệu (V5); đã sửa trong lượt M4 của mobile, chưa commit. Không chọn môn thì danh sách hiện mọi tài liệu đã sẵn sàng.
+- Chỉ ba kiểu Chủ đề yếu, Thích ứng, Đến hạn ôn bắt buộc chọn môn (`needsSubject()` trong `views.js`). Lý do: backend chỉ báo "subject_id is required" cho ba kiểu này. Ở commit `9a66032` web bắt buộc nhầm cả kiểu Bám sát tài liệu (V5); đã sửa trong lượt M4 của mobile (commit `838ea5b`). Không chọn môn thì danh sách hiện mọi tài liệu đã sẵn sàng.
 - Các ô chỉ V5 dùng (nhóm môn, số câu mỗi phần, quyền xem) ẩn đi ở kiểu khác. Lý do: bốn kiểu kia không gửi các giá trị này.
 - Bỏ trống tiêu đề thì báo lỗi ngay dưới ô; thiếu môn hoặc tài liệu cũng vậy, không gửi yêu cầu. Lý do: trước đây phải chờ hộp lỗi.
 - Đóng form trong lúc AI đang soạn thì việc tạo vẫn chạy, xong có thông báo nhanh. Lý do: có thể mất vài phút.
@@ -169,7 +169,7 @@ Từ đầu đến giờ chưa sửa `backend/`, `frontend/src/api.js`, `fronten
 - Nhúng font vào `assets/fonts`: Bricolage Grotesque 700, Be Vietnam Pro 400, 500, 600, 700, khoảng 575 KB, kèm giấy phép OFL. Không thêm package nào. Lý do: cùng chữ với web và không cần mạng.
 - Thêm `assets/textures/grain.png` (15 KB) làm vân giấy dùng chung.
 - `theme.dart` dựng bản sáng và bản tối từ `tokens.dart`. Cách lưu lựa chọn (`theme_mode`) giữ nguyên.
-- Các hằng `brand`, `brandDeep`, `accent`, `muted`, `line` được giữ cho các màn hình chưa làm lại, đổi sang một sắc độ dùng chung cho cả sáng và tối. Lý do: chúng nằm trong biểu thức `const` nên không đổi theo chế độ được. Tương phản của chữ `muted` mới ở mức tạm; làm lại màn hình nào thì đổi màn hình đó sang `StudyColors.of(context)`, xong hết thì xóa các hằng này. Đã bỏ `ink` và `canvas` vì không còn nơi dùng.
+- Các hằng `brand`, `brandDeep`, `accent`, `muted`, `line` được giữ cho các màn hình chưa làm lại, đổi sang một sắc độ dùng chung cho cả sáng và tối. Lý do: chúng nằm trong biểu thức `const` nên không đổi theo chế độ được. Tương phản của chữ `muted` mới ở mức tạm. Lượt M5 đã xóa hết các hằng này. Đã bỏ `ink` và `canvas` vì không còn nơi dùng.
 - `Pressable` nghiêng theo ngón tay thay cho thu nhỏ; bắt đầu cuộn thì thả ra. Không chặn sự kiện chạm của phần tử con.
 - `Reveal`, `Pressable`, `Floating`, `CountUp` và thanh điều hướng tắt chuyển động khi máy bật giảm chuyển động. Lý do: trước đây không xét tới.
 - `CountUp` có dấu chấm ngăn hàng nghìn, ví dụ 1.340.
@@ -221,7 +221,7 @@ Trợ lý AI:
 - Rời một cuộc trò chuyện thì danh sách được tải lại. Lý do: thời gian trên tờ ghi chú đã cũ.
 - Danh sách tài liệu và cuộc trò chuyện không ghi tên môn như web. Lý do: cần gọi thêm API mà màn hình cũ không gọi.
 
-## Mobile: Quiz, Flashcard (lượt M4, chưa commit)
+## Mobile: Quiz, Flashcard (lượt M4, commit `838ea5b`)
 
 Dùng chung:
 
@@ -250,6 +250,41 @@ Làm bài và kết quả:
 - Thẻ lật 3D quanh trục dọc; tắt khi máy bật giảm chuyển động. Nút "Học lại" đổi thành "Quên" như web; `rating` vẫn là 0 đến 3.
 - Đã xem đáp án thì nút chấm ở lại, kể cả khi lật về câu hỏi. Gợi ý của thẻ hiện ở mặt câu hỏi. Ôn xong có số thẻ theo từng mức.
 
+## Mobile: Lịch học, Phân tích, Xuất tệp, Hồ sơ, Thông báo, Cộng đồng (lượt M5, chưa commit)
+
+Dùng chung:
+
+- Thêm `lib/core/vi.dart`: câu chữ có sẵn của Material bằng tiếng Việt (bộ chọn ngày, nút quay lại, menu sao chép), khai báo trong `main.dart`. Tuần bắt đầu từ Thứ Hai, nhập ngày theo ngày/tháng/năm. Lý do: trước đây bộ chọn ngày là tiếng Anh; viết tay để không phải thêm package `flutter_localizations`.
+- Đã xóa các hằng `brand`, `brandDeep`, `accent`, `muted`, `line` trong `theme.dart`, không còn nơi dùng.
+- Nhãn nổi trên ô nhập đặt cỡ 17,5 trong theme. Lý do: Material thu nhãn còn 75%, cỡ 16 thành 12.
+- `topicTitle()` trong `common.dart` đổi "Section 3" thành "Phần 3" như `taskTitle()` của web, dùng cho Lịch học, Phân tích và chi tiết môn học.
+
+Lịch học:
+
+- Nhiệm vụ nhóm theo ngày, hôm nay là tờ note màu mật ong, các ngày đã qua gập lại và ghi số việc chưa xong, như web.
+- Dòng đầu mỗi nhiệm vụ là tên tài liệu hoặc tên môn. `taskSource()` trong `plans.dart` là bản chép của hàm cùng tên trong `views.js`; sửa một bên thì sửa cả bên kia.
+- Vẫn là ô đánh dấu xong hoặc chưa, không có 4 nút trạng thái như web. Lý do: màn hình cũ không có. "Đang làm" và "Bỏ qua" đặt từ web thì hiện thành nhãn.
+- Đánh dấu xong thì đổi ngay tại chỗ, không tải lại cả kế hoạch; lưu hỏng thì trả về như cũ. Lý do: trước đây mỗi lần bấm là mất vị trí đang cuộn.
+- Gọi thêm `GET /subjects?limit=200` để ghi tên môn. Gọi lỗi thì trang vẫn hiện.
+- Ngày thi sớm nhất chọn được là ngày bắt đầu. Lỗi tạo kế hoạch hiện trong form.
+
+Phân tích:
+
+- Lý do đề xuất, tên chiến lược, thuật toán và mốc 60%, 80% viết như web. Sửa `recommendReason()` trong `views.js` thì sửa cả `_reason()` trong `advanced.dart`.
+- Phần phụ nào tải lỗi thì báo ngay tại phần đó. Chủ đề chưa làm hiện "—" thay cho 0%.
+
+Xuất tệp:
+
+- Gọi thêm danh sách quiz, bộ thẻ, kế hoạch để ghi tên nội dung thay cho mã. Gọi lỗi thì ghi loại và số.
+- Quay lại từ màn hình tạo thì luôn tải lại danh sách. Lý do: tạo hỏng thì backend vẫn lưu một bản ghi lỗi.
+- **Còn hạn chế, có sẵn từ `main`:** chạy app trên Chrome thì không lưu được tệp, vì `file_picker` 8 chưa có `saveFile` cho web. Giờ báo bằng tiếng Việt thay cho lỗi kỹ thuật. Trên Android package có hỗ trợ.
+
+Thông báo, Cộng đồng, Hồ sơ:
+
+- Thông báo nhóm theo Hôm nay, Hôm qua, 7 ngày qua, Trước đó. Đóng hộp thoại thì tờ giấy đổi sang đã đọc tại chỗ. Thông báo đã đọc rồi thì mở lại không gửi `read` nữa.
+- Bài cộng đồng có loại, người chia sẻ, ngày, số lượt thích và lưu. Không có nút chia sẻ như web; vẫn chia sẻ từ trang chi tiết quiz hoặc bộ thẻ như cũ. Sao chép xong có thông báo ghi bản sao nằm ở đâu.
+- Hồ sơ: họ tên dưới 2 ký tự báo ngay dưới ô, lỗi lưu hiện trong form.
+
 ## Nút và thao tác mới được giữ lại có chủ ý
 
 Trang cũ không có các nút này. Đã rà soát so với `main` và duyệt giữ; ngoài danh sách này không thêm nút mới (quy tắc ở mục 10 `DESIGN_BRIEF.md`).
@@ -261,8 +296,8 @@ Trang cũ không có các nút này. Đã rà soát so với `main` và duyệt 
 - AI Chat: "Gửi lại câu hỏi" (cả web và mobile) và "Thử lại" khi lỗi; nút về danh sách trên điện thoại.
 - Quiz (mobile chỉ có ô số câu và các hộp hỏi lại; câu trước, câu tiếp, thêm câu, xóa câu đã có từ trước): "Sửa và thử lại" trong hộp lỗi; ô số câu ở trang kết quả; khi làm bài có câu trước, câu tiếp, ô số câu và các nút hỏi lại trước khi nộp hoặc thoát; quiz thủ công có thêm câu, xóa câu, đổi giữa nhập từng câu và JSON.
 - Flashcards: "Xem lại câu hỏi" khi đang ôn.
-- Kế hoạch: mở hoặc gập các ngày đã qua.
-- Phân tích: "Xem thêm" ở các danh sách dài.
+- Kế hoạch (web và mobile): mở hoặc gập các ngày đã qua.
+- Phân tích (web và mobile): "Xem thêm" ở các danh sách dài.
 - Mọi hộp xóa: "Giữ lại" và nút xác nhận, thay cho `confirm()`.
 
 ## Các test script trong `frontend/scripts`

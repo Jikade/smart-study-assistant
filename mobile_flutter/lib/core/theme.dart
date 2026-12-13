@@ -2,15 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'tokens.dart';
 
-// Màu cố định cho các màn hình chưa làm lại (chúng dùng trong biểu thức const nên
-// không đổi theo sáng, tối được). Sắc độ trung gian để đọc được trên cả hai nền.
-// Màn hình làm lại thì dùng StudyColors.of(context) thay cho các hằng này.
-const brand = Color(0xFFC8643B);
-const brandDeep = Color(0xFFC8643B);
-const accent = Color(0xFFE3A93C);
-const muted = Color(0xFF8F7C6B);
-const line = Color(0x5999846F);
-
 final themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
 
 Future<void> loadThemeMode() async {
@@ -105,6 +96,9 @@ ThemeData _build(Brightness b) {
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       hintStyle: text.bodyLarge!.copyWith(color: c.placeholder),
       labelStyle: text.bodyLarge!.copyWith(color: c.inkSoft),
+      // Nhãn nổi bị thu còn 75%, đặt cỡ này để không nhỏ hơn 13
+      floatingLabelStyle:
+          text.bodyLarge!.copyWith(color: c.inkSoft, fontSize: 17.5),
       errorStyle: text.bodyMedium!.copyWith(color: c.brickDeep),
       helperStyle: text.bodyMedium!.copyWith(color: c.inkSoft),
       border: border(c.lineStrong),
@@ -213,6 +207,19 @@ ThemeData _build(Brightness b) {
       shape: const RoundedRectangleBorder(borderRadius: StudyRadius.panel),
       titleTextStyle: text.headlineMedium,
       contentTextStyle: text.bodyLarge,
+    ),
+    datePickerTheme: DatePickerThemeData(
+      backgroundColor: c.surface,
+      headerBackgroundColor: c.clayTint,
+      headerForegroundColor: c.ink,
+      headerHelpStyle: text.titleSmall,
+      headerHeadlineStyle: text.headlineLarge,
+      weekdayStyle: text.titleSmall!.copyWith(color: c.inkSoft),
+      dayStyle: text.bodyLarge,
+      yearStyle: text.bodyLarge,
+      dividerColor: c.line,
+      todayBorder: BorderSide(color: c.clay, width: 1.6),
+      shape: const RoundedRectangleBorder(borderRadius: StudyRadius.panel),
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: c.surface,

@@ -1,7 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import '../core/api.dart';
-import '../core/theme.dart';
 import '../core/tokens.dart';
 
 void toast(BuildContext context, Object text) {
@@ -431,16 +430,19 @@ class ItemTile extends StatelessWidget {
       this.icon = Icons.description_outlined,
       this.onTap,
       this.trailing,
-      this.color = brand});
+      this.color});
   final String title;
   final String? subtitle;
   final IconData icon;
   final VoidCallback? onTap;
   final Widget? trailing;
-  final Color color;
+
+  /// Màu hình bên trái, mặc định màu đất nung.
+  final Color? color;
   @override
   Widget build(BuildContext context) {
     final c = StudyColors.of(context);
+    final color = this.color ?? c.clay;
     return Reveal(
         delay: 40,
         child: Padding(
@@ -537,16 +539,40 @@ const _labels = {
   'PUBLIC': 'Công khai',
   'UNLISTED': 'Ai có liên kết',
   'PRIVATE': 'Riêng tư',
+  'PENDING': 'Chưa làm',
+  'IN_PROGRESS': 'Đang làm',
+  'COMPLETED': 'Đã xong',
+  'SKIPPED': 'Bỏ qua',
+  'WEAK': 'Cần ôn thêm',
+  'DEVELOPING': 'Đang tiến bộ',
+  'STRONG': 'Nắm vững',
+  'NOT_ENOUGH_DATA': 'Chưa đủ dữ liệu',
+  'NEW': 'Chưa học',
+  'DUE': 'Đến hạn',
+  'DUE_TODAY': 'Đến hạn hôm nay',
+  'UPCOMING': 'Sắp tới',
 };
 
 String labelOf(Object? value) =>
     _labels['$value'.toUpperCase()] ?? 'Chưa rõ';
 
 Tone statusTone(Object? value) => switch ('$value'.toUpperCase()) {
-      'READY' || 'ACTIVE' || 'PUBLISHED' => Tone.good,
-      'REMOVED' => Tone.bad,
+      'READY' ||
+      'ACTIVE' ||
+      'PUBLISHED' ||
+      'COMPLETED' ||
+      'STRONG' =>
+        Tone.good,
+      'IN_PROGRESS' || 'DEVELOPING' => Tone.warn,
+      'WEAK' || 'REMOVED' => Tone.bad,
       _ => Tone.idle
     };
+
+/// Phần tài liệu không có tên được backend đặt là "Section" kèm số.
+/// Chỉ đổi khi cả tiêu đề khớp đúng mẫu, như taskTitle() trong frontend/src/views.js.
+String topicTitle(Object? v) => '${v ?? ''}'.replaceFirstMapped(
+    RegExp(r'^(Học: )?Section (\d+)$'),
+    (m) => '${m[1] ?? ''}Phần ${m[2]}');
 
 /// Nhãn trạng thái: luôn có hình đi kèm chữ, không chỉ dựa vào màu.
 class StatusBadge extends StatelessWidget {

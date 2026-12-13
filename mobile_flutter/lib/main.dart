@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'core/api.dart';
 import 'core/theme.dart';
 import 'core/tokens.dart';
+import 'core/vi.dart';
 import 'screens/auth.dart';
 import 'screens/shell.dart';
 import 'widgets/common.dart';
@@ -62,6 +63,9 @@ class _StudyAppState extends State<StudyApp> {
           builder: (context, mode, _) => MaterialApp(
                 debugShowCheckedModeBanner: false,
                 title: 'Smart Study',
+                localizationsDelegates: const [
+                  ViMaterialLocalizations.delegate
+                ],
                 theme: studyTheme(),
                 darkTheme: studyDarkTheme(),
                 themeMode: mode,
