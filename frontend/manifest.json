@@ -3,7 +3,7 @@
   "short_name": "SSA",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f6f1e8",
-  "theme_color": "#151515",
+  "background_color": "#F5EEE4",
+  "theme_color": "#F5EEE4",
   "icons": []
 }

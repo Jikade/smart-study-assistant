@@ -1,13 +1,28 @@
 import 'package:flutter/material.dart';
 import '../core/api.dart';
-import '../core/theme.dart';
+import '../core/tokens.dart';
 import '../widgets/common.dart';
+import '../widgets/desk.dart';
 
 Future<void> configureApi(BuildContext context, Api api) async {
   final values = await fieldsDialog(context, 'Kết nối máy chủ', {'url': 'Địa chỉ API'}, initial: {'url': api.baseUrl});
   if (values == null) return;
   try { await api.configure(values['url'] as String); if (context.mounted) toast(context, 'Đã lưu địa chỉ máy chủ'); } catch (e) { if (context.mounted) toast(context, e); }
 }
+
+/// Câu báo lỗi dễ hiểu khi đăng nhập hoặc đăng ký.
+String _authError(Object e) => switch (e is ApiException ? e.status : 0) {
+      null =>
+        'Không kết nối được máy chủ. Kiểm tra mạng và địa chỉ máy chủ (nút ở góc trên) rồi thử lại.',
+      401 => 'Email hoặc mật khẩu không đúng. Kiểm tra lại rồi thử lần nữa.',
+      403 => 'Tài khoản này đang bị khóa hoặc chưa được kích hoạt.',
+      404 =>
+        'Địa chỉ máy chủ chưa đúng. Kiểm tra lại bằng nút ở góc trên rồi thử lại.',
+      409 => 'Email này đã có tài khoản. Hãy đăng nhập hoặc dùng email khác.',
+      422 => 'Thông tin chưa hợp lệ. Kiểm tra lại các ô đã nhập.',
+      _ => 'Máy chủ đang gặp sự cố. Thử lại sau ít phút.',
+    };
+
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key, required this.api});
   final Api api;
@@ -25,21 +40,125 @@ class _AuthScreenState extends State<AuthScreen> {
     if (!form.currentState!.validate()) return;
     setState(() { busy = true; error = null; });
     try { await widget.api.signIn(email.text, password.text, name: register ? name.text : null); }
-    catch (e) { if (mounted) setState(() => error = '$e'); }
+    catch (e) { if (mounted) setState(() => error = _authError(e)); }
     finally { if (mounted) setState(() => busy = false); }
   }
   @override
-  Widget build(BuildContext context) => Scaffold(body: SafeArea(child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 480), child: ListView(padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32), shrinkWrap: true, children: [
-    Row(children: [Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: brand, borderRadius: BorderRadius.circular(18)), child: const Icon(Icons.school_rounded, color: Colors.white, size: 30)), const SizedBox(width: 12), const Text('smart study', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 24)), const Spacer(), IconButton(tooltip: 'Cấu hình API', onPressed: busy ? null : () => configureApi(context, widget.api), icon: const Icon(Icons.tune))]),
-    const SizedBox(height: 42),
-    Container(height: 150, decoration: BoxDecoration(gradient: LinearGradient(colors: [brand.withOpacity(.18), accent.withOpacity(.16)], begin: Alignment.topLeft, end: Alignment.bottomRight), borderRadius: BorderRadius.circular(28)), child: const Stack(alignment: Alignment.center, children: [Icon(Icons.auto_stories_rounded, color: brand, size: 88), Positioned(right: 35, top: 22, child: Icon(Icons.auto_awesome, color: accent, size: 30)), Positioned(left: 30, bottom: 25, child: Icon(Icons.check_circle, color: Color(0xFF5DBAA5), size: 28))])),
-    const SizedBox(height: 28), Text(register ? 'Bắt đầu hành trình\nhọc tập của bạn.' : 'Học thông minh.\nTiến bộ mỗi ngày.', style: Theme.of(context).textTheme.headlineLarge), const SizedBox(height: 12), const Text('Tài liệu, luyện tập và trợ lý AI — trong một không gian.', style: TextStyle(color: muted, height: 1.6)), const SizedBox(height: 28),
-    Form(key: form, child: AutofillGroup(child: Column(children: [
-      if (register) ...[TextFormField(controller: name, autofillHints: const [AutofillHints.name], decoration: const InputDecoration(labelText: 'Họ và tên', prefixIcon: Icon(Icons.person_outline)), validator: (v) => (v?.trim().length ?? 0) < 2 ? 'Nhập ít nhất 2 ký tự' : null), const SizedBox(height: 16)],
-      TextFormField(controller: email, keyboardType: TextInputType.emailAddress, autofillHints: const [AutofillHints.email], decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.mail_outline)), validator: (v) => RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(v?.trim() ?? '') ? null : 'Email không hợp lệ'), const SizedBox(height: 16),
-      TextFormField(controller: password, obscureText: hidden, autofillHints: [register ? AutofillHints.newPassword : AutofillHints.password], onFieldSubmitted: (_) { if (!busy) submit(); }, decoration: InputDecoration(labelText: 'Mật khẩu', prefixIcon: const Icon(Icons.lock_outline), suffixIcon: IconButton(tooltip: hidden ? 'Hiện mật khẩu' : 'Ẩn mật khẩu', onPressed: () => setState(() => hidden = !hidden), icon: Icon(hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined))), validator: (v) => (v?.length ?? 0) < (register ? 8 : 1) ? (register ? 'Mật khẩu tối thiểu 8 ký tự' : 'Nhập mật khẩu') : null),
-    ]))),
-    if (error != null) Padding(padding: const EdgeInsets.only(top: 16), child: Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
-    const SizedBox(height: 24), FilledButton(onPressed: busy ? null : submit, child: Text(busy ? 'Đang kết nối…' : register ? 'Tạo tài khoản' : 'Đăng nhập')), const SizedBox(height: 12), TextButton(onPressed: busy ? null : () => setState(() { register = !register; error = null; }), child: Text(register ? 'Đã có tài khoản? Đăng nhập' : 'Chưa có tài khoản? Đăng ký')),
-  ])))));
+  Widget build(BuildContext context) {
+    final c = StudyColors.of(context), text = Theme.of(context).textTheme;
+    final fields = [
+      if (register) ...[
+        TextFormField(
+            controller: name,
+            textInputAction: TextInputAction.next,
+            autofillHints: const [AutofillHints.name],
+            decoration: const InputDecoration(
+                labelText: 'Họ và tên', prefixIcon: Icon(Icons.person_outline)),
+            validator: (v) =>
+                (v?.trim().length ?? 0) < 2 ? 'Nhập ít nhất 2 ký tự' : null),
+        const SizedBox(height: 16),
+      ],
+      TextFormField(
+          controller: email,
+          keyboardType: TextInputType.emailAddress,
+          textInputAction: TextInputAction.next,
+          autofillHints: const [AutofillHints.email],
+          decoration: const InputDecoration(
+              labelText: 'Email', prefixIcon: Icon(Icons.mail_outline)),
+          validator: (v) => RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+                  .hasMatch(v?.trim() ?? '')
+              ? null
+              : 'Email không hợp lệ'),
+      const SizedBox(height: 16),
+      TextFormField(
+          controller: password,
+          obscureText: hidden,
+          autofillHints: [
+            register ? AutofillHints.newPassword : AutofillHints.password
+          ],
+          onFieldSubmitted: (_) {
+            if (!busy) submit();
+          },
+          decoration: InputDecoration(
+              labelText: 'Mật khẩu',
+              prefixIcon: const Icon(Icons.lock_outline),
+              suffixIcon: IconButton(
+                  tooltip: hidden ? 'Hiện mật khẩu' : 'Ẩn mật khẩu',
+                  onPressed: () => setState(() => hidden = !hidden),
+                  icon: Icon(hidden
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined))),
+          validator: (v) => (v?.length ?? 0) < (register ? 8 : 1)
+              ? (register ? 'Mật khẩu tối thiểu 8 ký tự' : 'Nhập mật khẩu')
+              : null),
+    ];
+    return DeskPage(
+      header: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                  color: c.primary, borderRadius: StudyRadius.control),
+              child:
+                  Icon(Icons.menu_book_rounded, color: c.onPrimary, size: 23)),
+          const SizedBox(width: 10),
+          Expanded(child: Text('Smart Study', style: text.headlineSmall)),
+          IconButton(
+              tooltip: 'Cấu hình API',
+              onPressed: busy ? null : () => configureApi(context, widget.api),
+              icon: const Icon(Icons.tune)),
+        ]),
+        const SizedBox(height: 12),
+        Text(
+            register
+                ? 'Bắt đầu hành trình\nhọc tập của bạn.'
+                : 'Học thông minh.\nTiến bộ mỗi ngày.',
+            style: text.headlineLarge),
+        const SizedBox(height: 48),
+      ]),
+      child: Panel(
+          child: Form(
+              key: form,
+              child: AutofillGroup(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                    ...fields,
+                    if (error != null)
+                      Semantics(
+                          liveRegion: true,
+                          child: Container(
+                              margin: const EdgeInsets.only(top: 16),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                  color: c.brickTint,
+                                  borderRadius: StudyRadius.control),
+                              child: Text(error!,
+                                  style: text.bodyMedium!
+                                      .copyWith(color: c.brickDeep)))),
+                    const SizedBox(height: 20),
+                    FilledButton(
+                        onPressed: busy ? null : submit,
+                        child: Text(busy
+                            ? 'Đang kết nối…'
+                            : register
+                                ? 'Tạo tài khoản'
+                                : 'Đăng nhập')),
+                    const SizedBox(height: 8),
+                    TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => setState(() {
+                                  register = !register;
+                                  error = null;
+                                }),
+                        child: Text(
+                            register
+                                ? 'Đã có tài khoản? Đăng nhập'
+                                : 'Chưa có tài khoản? Đăng ký',
+                            textAlign: TextAlign.center)),
+                  ])))),
+    );
+  }
 }

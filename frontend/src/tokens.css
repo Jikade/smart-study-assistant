@@ -1,0 +1,200 @@
+/* Design tokens của Smart Study, chốt từ redesign-preview.html (DESIGN_BRIEF mục 7, bước 2).
+   Bản Flutter tương ứng: mobile_flutter/lib/core/tokens.dart. Đổi màu ở file này thì đổi cả bên kia.
+   Xem nhanh: tokens-preview.html.
+
+   index.html nạp file này trước styles.css.
+   Bản tối chỉ bật khi có thuộc tính data-theme="dark", không tự đổi theo máy người dùng. */
+
+:root {
+  /* Chữ: Bricolage Grotesque cho tiêu đề, Be Vietnam Pro cho nội dung */
+  --display: "Bricolage Grotesque", "Be Vietnam Pro", system-ui, sans-serif;
+  --body: "Be Vietnam Pro", system-ui, "Segoe UI", sans-serif;
+  --t-13: .8125rem;   /* nhãn, badge: cỡ nhỏ nhất */
+  --t-14: .875rem;    /* chữ phụ, liên kết nhỏ */
+  --t-16: 1rem;       /* nội dung, nút, ô nhập */
+  --t-18: 1.125rem;   /* tiêu đề nhỏ, đoạn dẫn, nút lớn */
+  --t-22: 1.375rem;   /* tiêu đề khối */
+  --t-28: 1.75rem;    /* tiêu đề trang trên điện thoại */
+  --t-36: 2.25rem;    /* tiêu đề trang */
+  --t-48: 3rem;       /* chỉ dùng ở Landing */
+  --lh-hero: 1.22;    /* thấp nhất mà dấu tiếng Việt chồng không chạm dòng trên */
+  --lh-title: 1.3;
+  --lh-body: 1.6;
+  --track-title: -.012em;  /* tiêu đề từ 36px trở lên */
+  --w-regular: 400;
+  --w-medium: 500;
+  --w-semibold: 600;
+  --w-bold: 700;
+
+  /* Khoảng cách */
+  --s-4: 4px;
+  --s-8: 8px;
+  --s-12: 12px;
+  --s-16: 16px;       /* lề trang trên điện thoại */
+  --s-20: 20px;
+  --s-24: 24px;       /* lề trong của khối */
+  --s-32: 32px;       /* lề trang trên máy tính */
+  --s-48: 48px;       /* giữa các phần lớn */
+  --s-64: 64px;
+
+  /* Kích thước chạm */
+  --h-control: 44px;
+  --h-input: 48px;
+  --h-control-lg: 52px;
+
+  /* Bo góc: giấy gần như vuông, điều khiển bo vừa, khối bo lớn */
+  --r-paper: 3px;
+  --r-control: 10px;
+  --r-group: 12px;    /* nhóm nút chọn, thông báo nhanh */
+  --r-card: 16px;
+  --r-panel: 20px;
+  --r-pill: 99px;
+
+  /* Chuyển động */
+  --dur-fast: .18s;   /* đổi màu nút, ô nhập */
+  --dur-base: .25s;   /* hộp thoại, thông báo, ngăn kéo */
+  --dur-lift: .35s;   /* nhấc giấy, nghiêng thẻ */
+  --dur-fade: .6s;    /* hiện cảnh 3D, ánh đèn theo chuột */
+  --dur-flip: .75s;   /* lật flashcard */
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  --ease-flip: cubic-bezier(.3, .9, .3, 1.08);
+
+  /* Vân giấy, đặt chồng lên màu nền: background: var(--grain), var(--surface) */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.55 .7' numOctaves='4' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .42 0 0 0 0 .27 0 0 0 0 .14 .3 .2 0 0 -.2'/%3E%3C/filter%3E%3Crect width='260' height='260' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  /* Nền và bề mặt */
+  --page: #F5EEE4;            /* Nền trang */
+  --page-deep: #ECE1D2;       /* Sidebar, rãnh, vùng lõm */
+  --surface: #FBF7F1;         /* Tờ giấy, thẻ, hộp thoại */
+  --surface-sunk: #F1E8DB;    /* Nút viền khi rê chuột */
+  --line: #DFD0BD;            /* Đường kẻ trang trí */
+  --line-strong: #99846F;     /* Viền ô nhập, viền nút */
+
+  /* Chữ */
+  --ink: #2B2420;             /* Chữ chính */
+  --ink-mid: #54483F;         /* Đoạn dẫn, mục điều hướng, nhãn trung tính */
+  --ink-soft: #65584D;        /* Chữ phụ */
+  --placeholder: #75675A;     /* Chữ gợi ý trong ô nhập */
+
+  /* Đất nung: màu chủ đạo */
+  --clay: #C8643B;            /* Điểm nhấn, thanh tiến độ, viền chọn */
+  --clay-tint: #F6E1D5;       /* Nền nhạt khi rê nút chữ */
+  --primary: #A54A25;         /* Nền nút chính */
+  --primary-hover: #974220;   /* Nút chính khi rê */
+  --primary-press: #8B3C1C;   /* Cạnh dưới nút chính */
+  --on-primary: #FBF7F1;      /* Chữ trên nút chính */
+  --link: #A54A25;            /* Liên kết, nút chữ, vòng focus */
+
+  /* Xô thơm, mật ong, đỏ gạch: trạng thái */
+  --sage: #78967A;            /* Thành công: hình, biểu đồ */
+  --sage-tint: #DEE8DA;       /* Thành công: nền nhãn */
+  --sage-deep: #3C5A40;       /* Thành công: chữ */
+  --honey: #E3A93C;           /* Cảnh báo: hình, biểu đồ */
+  --honey-tint: #F8E7C1;      /* Cảnh báo: nền nhãn */
+  --honey-deep: #74500D;      /* Cảnh báo: chữ */
+  --brick: #B84A3A;           /* Lỗi: hình, viền ô sai */
+  --brick-tint: #F5D9D2;      /* Lỗi: nền nhãn, nút xóa */
+  --brick-tint-hover: #EFC8BF;/* Nút xóa khi rê */
+  --brick-deep: #93352A;      /* Lỗi: chữ */
+  --idle-tint: #ECE1D2;       /* Trung tính: nền nhãn */
+
+  /* Vật liệu bàn học */
+  --wood: #DAB485;            /* Mặt bàn gỗ */
+  --note-honey: #F8D98F;      /* Giấy note mật ong */
+  --note-cream: #FBF1DC;      /* Giấy note kem */
+  --note-sage: #DCE8D5;       /* Giấy note xô thơm */
+  --note-peach: #F5D6C4;      /* Giấy note đào */
+  --note-ink: #2B2420;        /* Chữ trên giấy note */
+  --note-accent: #8B3C1C;     /* Số phút, dòng phụ trên note */
+  --card-back: #3C5A40;       /* Mặt sau flashcard, ảnh đại diện */
+  --on-card-back: #F8F3E8;    /* Chữ trên mặt sau flashcard */
+  --toast: #3A2E26;           /* Nền thông báo nhanh */
+  --on-toast: #FBF3E6;        /* Chữ thông báo nhanh */
+
+  /* Ánh đèn, lớp phủ, bóng đổ tông nâu */
+  --glow: rgba(255,217,138,.5);
+  --focus-ring: rgba(200,100,59,.26);
+  --scrim: rgba(60,38,22,.46);
+  --lift-1: 0 1px 2px rgba(92,58,30,0.08);
+  --lift-2: 0 2px 4px rgba(92,58,30,0.07), 0 12px 28px -10px rgba(92,58,30,0.22);
+  --lift-3: 0 24px 60px -16px rgba(72,42,20,0.42);
+  --paper-shadow: 0 1px 1px rgba(84,50,22,0.2), 0 5px 8px -3px rgba(84,50,22,0.24), 0 20px 30px -14px rgba(84,50,22,0.42);
+  --paper-lift: 0 2px 2px rgba(84,50,22,0.12), 0 16px 22px -8px rgba(84,50,22,0.28), 0 40px 50px -20px rgba(84,50,22,0.5);
+}
+
+/* Bản tối tông ấm: nâu than, như phòng tối còn mỗi ngọn đèn bàn */
+[data-theme="dark"] {
+  color-scheme: dark;
+  /* Nền và bề mặt */
+  --page: #2A211A;
+  --page-deep: #211914;
+  --surface: #362B23;
+  --surface-sunk: #43362C;
+  --line: #524337;
+  --line-strong: #9C8773;
+
+  /* Chữ */
+  --ink: #F3E9DB;
+  --ink-mid: #D9CAB8;
+  --ink-soft: #B9A793;
+  --placeholder: #A8967F;
+
+  /* Đất nung: màu chủ đạo */
+  --clay: #D9774C;
+  --clay-tint: #4F2E1F;
+  --primary: #E08A5F;
+  --primary-hover: #E99A72;
+  --primary-press: #B5633C;
+  --on-primary: #24140C;
+  --link: #EFA27C;
+
+  /* Xô thơm, mật ong, đỏ gạch: trạng thái */
+  --sage: #8FAF8E;
+  --sage-tint: #374433;
+  --sage-deep: #B6D0B2;
+  --honey: #E3A93C;
+  --honey-tint: #4C3C1E;
+  --honey-deep: #F0C876;
+  --brick: #D46A58;
+  --brick-tint: #502C24;
+  --brick-tint-hover: #613629;
+  --brick-deep: #F2AE9F;
+  --idle-tint: #4A3C31;
+
+  /* Vật liệu bàn học */
+  --wood: #6B4E34;
+  --note-honey: #D9B96C;
+  --note-cream: #D8CBB2;
+  --note-sage: #B3C4AB;
+  --note-peach: #D8B4A1;
+  --note-ink: #2B2420;
+  --note-accent: #6E2C10;
+  --card-back: #3C5A40;
+  --on-card-back: #F8F3E8;
+  --toast: #57463A;
+  --on-toast: #FBF3E6;
+
+  /* Ánh đèn, lớp phủ, bóng đổ */
+  --glow: rgba(255,190,110,.16);
+  --focus-ring: rgba(239,162,124,.34);
+  --scrim: rgba(12,8,5,.64);
+  --lift-1: 0 1px 2px rgba(10,6,3,0.3);
+  --lift-2: 0 2px 4px rgba(10,6,3,0.28), 0 12px 28px -10px rgba(10,6,3,0.5);
+  --lift-3: 0 24px 60px -16px rgba(10,6,3,0.7);
+  --paper-shadow: 0 1px 1px rgba(10,6,3,0.35), 0 5px 8px -3px rgba(10,6,3,0.4), 0 20px 30px -14px rgba(10,6,3,0.6);
+  --paper-lift: 0 2px 2px rgba(10,6,3,0.3), 0 16px 22px -8px rgba(10,6,3,0.45), 0 40px 50px -20px rgba(10,6,3,0.7);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: .01ms;
+    --dur-base: .01ms;
+    --dur-lift: .01ms;
+    --dur-fade: .01ms;
+    --dur-flip: .01ms;
+  }
+}
