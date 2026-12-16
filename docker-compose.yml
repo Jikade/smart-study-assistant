@@ -15,7 +15,9 @@ services:
       - ./backend/database/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
 
     ports:
-      - "5432:5432"
+      # Set POSTGRES_PORT in .env when a local PostgreSQL already uses 5432.
+      # 127.0.0.1: only this computer can connect, the password has a public default.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
 
     healthcheck:
       test:
@@ -38,7 +40,8 @@ services:
       - ollama_data:/root/.ollama
 
     ports:
-      - "11434:11434"
+      # Ollama has no sign-in of its own, so it must not be reachable from the network.
+      - "127.0.0.1:11434:11434"
 
     healthcheck:
       test: ["CMD", "ollama", "list"]
@@ -128,7 +131,7 @@ services:
 
       DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD:-smartstudy_local_password}@db:5432/smart_study_assistant
 
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-smart-study-assistant-local-docker-secret-change-in-production}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Create .env from .env.example and set JWT_SECRET_KEY}
       ACCESS_TOKEN_EXPIRE_MINUTES: "30"
       REFRESH_TOKEN_EXPIRE_DAYS: "30"
 
@@ -147,6 +150,8 @@ services:
       AI_BASE_URL: http://ollama:11434/v1
       AI_API_KEY: ""
       AI_CHAT_MODEL: qwen3-quiz
+      # Fine-tuned question writer, see ai/question_writer. Empty: AI_CHAT_MODEL writes the questions.
+      AI_QUIZ_MODEL: ${AI_QUIZ_MODEL:-}
       AI_EMBEDDING_MODEL: embeddinggemma
       AI_TIMEOUT_SECONDS: "300"
 

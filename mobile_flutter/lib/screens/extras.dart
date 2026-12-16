@@ -313,6 +313,14 @@ class _CommunityScreenState extends State<CommunityScreen> {
               child: Text(kind,
                   style: text.titleSmall!
                       .copyWith(color: quiz ? c.link : c.sageDeep))),
+          if (mine)
+            DeleteButton(
+                api: widget.api,
+                path: '/community/posts/${post['post_id']}',
+                noun: 'bài chia sẻ',
+                effect:
+                    'Quiz hoặc bộ thẻ vẫn còn trong thư viện của bạn và chuyển về riêng tư. Bản người khác đã sao chép không bị ảnh hưởng.',
+                onDone: () => setState(() => revision++)),
         ]),
         const SizedBox(height: 8),
         Text(title.isEmpty ? '$kind không có tiêu đề' : title,

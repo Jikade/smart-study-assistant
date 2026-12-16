@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import Field, model_validator
 
-from app.schemas.common import ORMModel
+from app.schemas.common import InputModel, ORMModel
 
 
-class CommunityPostCreate(BaseModel):
+class CommunityPostCreate(InputModel):
     quiz_id: int | None = None
     flashcard_deck_id: int | None = None
     title: str | None = Field(default=None, max_length=300)

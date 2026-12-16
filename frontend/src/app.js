@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { state, saveAuth, saveUi, logoutLocal, isAuthed } from "./state.js";
+import { state, saveAuth, saveUser, saveUi, logoutLocal, isAuthed } from "./state.js";
 import {
   toast,
   setBusy,
@@ -31,6 +31,7 @@ import {
   docErrorText,
   openConversation,
   rememberCitations,
+  isoDay,
   messageHtml,
   pendingHtml,
   failedHtml,
@@ -41,6 +42,7 @@ import {
   openPlan,
   syncPlan,
   reactionHtml,
+  reportHtml,
 } from "./views.js";
 import { startLanding } from "./landing-scene.js";
 import { startDashboard } from "./dashboard-scene.js";
@@ -233,6 +235,9 @@ function bindEvents() {
   );
   on("[data-process-doc]", "click", processDoc);
   on("[data-delete-doc]", "click", deleteDoc);
+
+  on("[data-delete-kind]", "click", deleteItem);
+  on("[data-delete-account]", "click", deleteAccountModal);
 
   on("[data-new-conversation]", "click", () =>
     conversationModal()
@@ -521,6 +526,8 @@ function serverAuthErrors(err) {
     return { form: "Email hoặc mật khẩu không đúng. Kiểm tra lại rồi thử lần nữa." };
   if (err.status === 403)
     return { form: "Tài khoản này đang bị khóa hoặc chưa được kích hoạt." };
+  if (err.status === 429)
+    return { form: "Bạn đã nhập sai quá nhiều lần. Đợi khoảng 15 phút rồi thử lại." };
   if (!err.status)
     return { form: "Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại." };
   return { form: "Máy chủ đang gặp sự cố. Thử lại sau ít phút." };
@@ -752,6 +759,93 @@ async function deleteDoc(e) {
   }
 }
 
+const DELETABLE = {
+  quiz: [
+    api.deleteQuiz,
+    "quiz",
+    "Câu hỏi, các lần làm bài và bài chia sẻ của quiz này cũng bị xóa.",
+  ],
+  deck: [
+    api.deleteDeck,
+    "bộ thẻ",
+    "Mọi thẻ, lịch ôn và bài chia sẻ của bộ này cũng bị xóa.",
+  ],
+  plan: [
+    api.deleteStudyPlan,
+    "kế hoạch",
+    "Mọi nhiệm vụ của kế hoạch cũng bị xóa.",
+  ],
+  conversation: [
+    api.deleteConversation,
+    "cuộc trò chuyện",
+    "Mọi câu hỏi và câu trả lời trong đó cũng bị xóa.",
+  ],
+  post: [
+    api.deletePost,
+    "bài chia sẻ",
+    "Quiz hoặc bộ thẻ vẫn còn trong thư viện của bạn và chuyển về riêng tư. Bản người khác đã sao chép không bị ảnh hưởng.",
+  ],
+};
+async function deleteItem(e) {
+  const { deleteKind, id, name } = e.currentTarget.dataset;
+  const [send, noun, effect] = DELETABLE[deleteKind];
+  const ok = await confirmModal({
+    title: `Xóa ${noun} ${name}?`,
+    text: `${effect} Không thể hoàn tác.`,
+    confirmLabel: `Xóa ${noun}`,
+  });
+  if (!ok) return;
+  try {
+    await send(Number(id));
+    toast(`Đã xóa ${noun}`, "success");
+    render();
+  } catch (err) {
+    toast(
+      serverMessage(err, { 404: `Mục này đã được xóa trước đó.` }),
+      "danger",
+    );
+    if (err.status === 404) render();
+  }
+}
+
+function deleteAccountModal() {
+  const root = modal({
+    title: "Xóa tài khoản?",
+    body: `<form class="stack-form" id="delete-account-form" novalidate><p class="modal-text">Mọi tài liệu, quiz, bộ thẻ, kế hoạch, cuộc trò chuyện và điểm của bạn sẽ bị xóa vĩnh viễn. Không thể hoàn tác.</p><div class="field"><label for="da-password">Nhập mật khẩu để xác nhận</label><input class="input" id="da-password" name="password" type="password" autocomplete="current-password" required></div><p class="form-error" data-form-error role="alert" hidden></p></form>`,
+    actions:
+      '<button type="button" class="btn btn-soft" data-account-keep><span>Giữ lại</span></button><button type="submit" form="delete-account-form" class="btn btn-danger"><span>Xóa tài khoản</span></button>',
+  });
+  root
+    .querySelector("[data-account-keep]")
+    .addEventListener("click", closeModal);
+  const form = root.querySelector("form");
+  form.password.focus();
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const password = form.password.value;
+    if (!password) return formError(form, "Nhập mật khẩu để xác nhận.");
+    const btn = root.querySelector(".btn-danger");
+    formError(form, "");
+    setBusy(btn, true, "Đang xóa…");
+    try {
+      await api.deleteMe(password);
+      logoutLocal();
+      closeModal();
+      toast("Đã xóa tài khoản", "success");
+      location.hash = "#/";
+    } catch (err) {
+      setBusy(btn, false);
+      formError(
+        form,
+        serverMessage(err, {
+          403: "Mật khẩu chưa đúng.",
+          429: "Nhập sai quá nhiều lần. Thử lại sau 15 phút.",
+        }),
+      );
+    }
+  });
+}
+
 async function submitConversation(e) {
   e.preventDefault();
   const form = e.currentTarget;
@@ -795,6 +889,9 @@ async function showConversation(id) {
   panel
     .querySelector("[data-chat-reload]")
     ?.addEventListener("click", () => showConversation(id));
+  panel
+    .querySelector("[data-delete-kind]")
+    ?.addEventListener("click", deleteItem);
   const back = panel.querySelector("[data-chat-back]");
   back.addEventListener("click", () => {
     panel.closest(".chat-layout").classList.remove("is-open");
@@ -937,6 +1034,7 @@ async function submitManualQuiz(e) {
       difficulty: fd.get("difficulty"),
       visibility: fd.get("visibility"),
       subject_id: fd.get("subject_id") ? Number(fd.get("subject_id")) : null,
+      section_id: fd.get("section_id") ? Number(fd.get("section_id")) : null,
       document_ids: [],
       questions,
     };
@@ -949,8 +1047,9 @@ async function submitManualQuiz(e) {
     formError(
       form,
       serverMessage(err, {
+        400: "Chủ đề này không còn nữa. Hãy chọn chủ đề khác.",
         404: "Môn học này không còn nữa. Hãy chọn môn khác.",
-        422: "Có câu hỏi chưa hợp lệ. Mỗi câu cần nội dung, đúng 4 đáp án và một đáp án đúng.",
+        422: "Có câu hỏi chưa hợp lệ. Mỗi câu cần nội dung, 4 đáp án khác nhau và một đáp án đúng.",
       }),
     );
   }
@@ -1112,7 +1211,7 @@ function quizError(err, values) {
       reason: "Máy chủ chưa cài mô hình AI nên kiểu tạo này chưa dùng được.",
       tips: ["Dùng kiểu Bám sát tài liệu, kiểu này không cần mô hình AI.", "Báo người quản trị cài mô hình AI."],
     };
-  if (err?.status === 502)
+  if (err?.status === 502 || is(/preflight/i))
     return {
       reason: "AI chưa soạn được câu hỏi đạt yêu cầu từ tài liệu này, hoặc máy chủ AI đang quá tải.",
       tips: ["Thử lại sau ít phút.", values.question_count > 1 && "Giảm số câu.", "Chọn tài liệu khác có nội dung rõ ràng hơn.", values.mode !== "v5" && other],
@@ -1191,6 +1290,7 @@ function quizResultQuestionHtml(item) {
     <h4>${esc(item.question_text || "")}</h4>
     <dl>${key === "wrong" ? answer("answer-wrong", "Bạn chọn", item.selected_option) : ""}${answer("answer-correct", key === "correct" ? "Bạn chọn, và đây là đáp án đúng" : "Đáp án đúng", item.correct_option)}</dl>
     ${item.explanation ? `<div class="result-explanation"><b>Giải thích</b><p>${esc(item.explanation)}</p></div>` : ""}
+    ${reportHtml("QUESTION", Number(item.question_id))}
   </article>`;
 }
 
@@ -1250,7 +1350,7 @@ async function submitAttempt(e) {
 
   const blank = answers.filter((x) => x.selected_option_id === null).length;
   const bar = form.querySelector("[data-blank-bar]");
-  if (blank && !("submitAnyway" in btn.dataset)) {
+  if (blank && !form.dataset.timeUp && !("submitAnyway" in btn.dataset)) {
     bar.querySelector("p").textContent = `Còn ${blank} câu chưa trả lời. Câu bỏ trống không được điểm.`;
     bar.hidden = false;
     bar.querySelector("[data-goto-blank]").focus();
@@ -1272,7 +1372,9 @@ async function submitAttempt(e) {
     bar.hidden = true;
     formError(
       form,
-      `${serverMessage(err, { 404: "Không tìm thấy lượt làm bài này." })} Các câu bạn chọn vẫn còn, bấm Nộp bài để thử lại.`,
+      err.status === 410
+        ? "Bài nộp trễ quá lâu nên không được chấm. Đóng bài này rồi mở quiz để làm lại."
+        : `${serverMessage(err, { 404: "Không tìm thấy lượt làm bài này." })} Các câu bạn chọn vẫn còn, bấm Nộp bài để thử lại.`,
     );
   }
 }
@@ -1358,18 +1460,30 @@ async function submitGeneratePlan(e) {
     start_date: fd.get("start_date"),
     exam_date: fd.get("exam_date"),
     daily_minutes: Number(fd.get("daily_minutes")),
+    target_score: fd.get("target_score") ? Number(fd.get("target_score")) : null,
   };
   const ok = showFieldErrors(form, {
     title: payload.title ? "" : "Nhập tiêu đề kế hoạch",
-    start_date: payload.start_date ? "" : "Chọn ngày bắt đầu",
+    start_date: !payload.start_date
+      ? "Chọn ngày bắt đầu"
+      : payload.start_date < isoDay()
+        ? "Chọn từ hôm nay trở đi"
+        : "",
     exam_date: !payload.exam_date
       ? "Chọn ngày thi"
       : payload.exam_date < payload.start_date
         ? "Ngày thi phải từ ngày bắt đầu trở đi"
-        : "",
+        : payload.exam_date > isoDay(new Date(Date.now() + 730 * 864e5))
+          ? "Ngày thi không quá 2 năm kể từ hôm nay"
+          : "",
     daily_minutes: inRange(payload.daily_minutes, 1, 720)
       ? ""
       : "Nhập số phút từ 1 đến 720",
+    target_score:
+      form.target_score.validity.badInput ||
+      (payload.target_score !== null && !(payload.target_score >= 1 && payload.target_score <= 10))
+        ? "Nhập điểm từ 1 đến 10, hoặc để trống"
+        : "",
   });
   if (!ok) return;
 
@@ -1453,6 +1567,7 @@ async function submitCommunity(e) {
   } catch (err) {
     setBusy(btn, false);
     const message = serverMessage(err, {
+      400: "Quiz này chưa có câu hỏi nên chưa chia sẻ được.",
       404: `${deck ? "Bộ thẻ" : "Quiz"} này không còn nữa. Hãy chọn mục khác.`,
       409: "Chưa chia sẻ được mục này. Thử lại sau ít phút.",
     });
@@ -1594,6 +1709,9 @@ async function saveProfile(e) {
   const full_name = value("full_name");
   const ok = showFieldErrors(form, {
     full_name: full_name.length < 2 ? AUTH_MESSAGES.full_name : "",
+    avatar_url: /^(https?:\/\/.*)?$/.test(value("avatar_url"))
+      ? ""
+      : "Địa chỉ ảnh phải bắt đầu bằng http:// hoặc https://",
   });
   if (!ok) return;
   formError(form, "");
@@ -1606,13 +1724,13 @@ async function saveProfile(e) {
       locale: value("locale") || undefined,
     });
     const user = await api.me();
-    saveAuth({ ...state.auth, user });
+    saveUser(user);
     toast("Đã lưu hồ sơ", "success");
     if (currentRoute() === "/profile") render();
   } catch (err) {
     setBusy(btn, false);
     const message = serverMessage(err, {
-      422: "Có thông tin chưa hợp lệ. Kiểm tra lại các ô rồi lưu lần nữa.",
+      422: "Có thông tin chưa hợp lệ. Múi giờ phải viết như Asia/Ho_Chi_Minh.",
     });
     if (form.isConnected) formError(form, message);
     else toast(`Chưa lưu được hồ sơ. ${message}`, "danger", 6000);
@@ -1630,10 +1748,32 @@ window.addEventListener("resize", () => {
   }, 120);
 });
 
-window.addEventListener("hashchange", () => {
+window.addEventListener("hashchange", (e) => {
+  // Bấm Back khi hộp thoại đang mở: đóng hộp; đang làm bài dở thì ở lại trang và hỏi trước.
+  if (!isAuthed()) closeModal();
+  else if (!requestCloseModal()) return history.pushState(null, "", e.oldURL);
   // Trong Landing, #features, #workflow, #tech chỉ cuộn trang; dựng lại sẽ chạy lại cảnh 3D
   if (!onLanding || isAuthed()) return render();
   if (currentRoute().startsWith("/")) window.scrollTo({ top: 0 });
+});
+document.addEventListener("submit", async (e) => {
+  const form = e.target;
+  if (!form.matches("[data-report]")) return;
+  e.preventDefault();
+  const reason = form.reason.value.trim();
+  if (!reason) return form.reason.focus();
+  setBusy(e.submitter, true, "Đang gửi…");
+  try {
+    await api.reportContent({
+      content_type: form.dataset.report,
+      content_id: Number(form.dataset.reportId),
+      reason,
+    });
+    form.closest("details").outerHTML = '<p class="report-done" role="status">Đã gửi báo cáo. Cảm ơn bạn.</p>';
+  } catch (err) {
+    setBusy(e.submitter, false);
+    toast(serverMessage(err, { 404: "Nội dung này không còn nữa." }), "danger");
+  }
 });
 window.addEventListener("ssa:auth-expired", () => {
   toast("Phiên đăng nhập đã hết hạn", "warning");
@@ -1650,7 +1790,7 @@ async function bootstrap() {
   if (isAuthed()) {
     try {
       const user = await api.me();
-      saveAuth({ ...state.auth, user });
+      saveUser(user);
     } catch (err) {
       if (err.status === 401) logoutLocal();
     }

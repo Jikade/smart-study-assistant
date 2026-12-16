@@ -13,6 +13,12 @@ MasteryStatus = Literal[
     "STRONG",
 ]
 
+KTConfidence = Literal[
+    "LOW",
+    "MEDIUM",
+    "HIGH",
+]
+
 
 class TopicMasteryItem(BaseModel):
     section_id: int
@@ -26,6 +32,13 @@ class TopicMasteryItem(BaseModel):
     status: MasteryStatus
 
     last_practiced_at: datetime | None = None
+
+    # False for a heading without text of its own: no question can belong to it.
+    has_content: bool = True
+
+    # Null without a trained model or enough answers on this topic.
+    kt_probability: float | None = None
+    kt_confidence: KTConfidence | None = None
 
 
 class TopicMasterySummary(BaseModel):
@@ -43,6 +56,10 @@ class SubjectTopicMasteryResponse(BaseModel):
     subject_name: str
 
     summary: TopicMasterySummary
+
+    # Every submitted quiz of the subject, also those without a topic.
+    quizzes_completed: int
+    average_score: float | None = None
 
     topics: list[TopicMasteryItem]
 

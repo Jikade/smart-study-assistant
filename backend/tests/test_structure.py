@@ -7,7 +7,7 @@ from app.main import app
 
 
 def test_orm_table_count_matches_schema():
-    assert len(Base.metadata.tables) == 45
+    assert len(Base.metadata.tables) == 46
 
 
 def test_openapi_is_generated():

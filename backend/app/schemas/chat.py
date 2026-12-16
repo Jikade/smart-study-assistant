@@ -4,10 +4,10 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
-from app.schemas.common import ORMModel
+from app.schemas.common import InputModel, ORMModel
 
 
-class ConversationCreate(BaseModel):
+class ConversationCreate(InputModel):
     subject_id: int | None = None
     title: str | None = Field(default=None, max_length=300)
     document_ids: list[int] = []
@@ -23,7 +23,7 @@ class ConversationOut(ORMModel):
     updated_at: datetime
 
 
-class AskRequest(BaseModel):
+class AskRequest(InputModel):
     question: str = Field(min_length=1)
     input_mode: str = Field(default="TEXT", pattern="^(TEXT|VOICE)$")
     top_k: int | None = Field(default=None, ge=1, le=20)
@@ -53,3 +53,4 @@ class MessageOut(ORMModel):
     input_mode: str
     model_name: str | None = None
     created_at: datetime
+    citations: list[CitationOut] = []

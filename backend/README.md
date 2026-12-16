@@ -212,7 +212,7 @@ Nếu chưa cấu hình LLM, hệ thống vẫn retrieval tài liệu và trả 
 
 ## 8. Cấu hình LLM/Embedding
 
-Backend không khóa vào một nhà cung cấp. Nó gọi API theo giao diện **OpenAI-compatible**.
+Backend không khóa vào một nhà cung cấp. Nó gọi API theo giao diện **OpenAI-compatible**. `AI_BASE_URL` phải là máy chủ tự quản lý (localhost, IP nội bộ hoặc service Docker); backend không khởi động nếu trỏ tới API bên ngoài.
 
 Trong `.env`:
 

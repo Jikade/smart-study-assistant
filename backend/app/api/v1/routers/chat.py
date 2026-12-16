@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+from collections import defaultdict
+
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DbSession
-from app.db.models import Conversation, ConversationDocument, Document, Message, Subject
-from app.schemas.chat import AskRequest, ChatAnswer, ConversationCreate, ConversationOut, MessageOut
+from app.db.models import Conversation, ConversationDocument, Document, DocumentChunk, Message, MessageCitation, Subject
+from app.schemas.chat import AskRequest, ChatAnswer, CitationOut, ConversationCreate, ConversationOut, MessageOut
+from app.schemas.common import MessageResponse
 from app.services.rag_service import answer_question
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -50,7 +53,23 @@ def list_conversations(db: DbSession, user: CurrentUser, limit: int = 50):
 @router.get("/conversations/{conversation_id}/messages", response_model=list[MessageOut])
 def messages(conversation_id: int, db: DbSession, user: CurrentUser):
     owned_conversation(db, user.id, conversation_id)
-    return list(db.scalars(select(Message).where(Message.conversation_id == conversation_id).order_by(Message.created_at)).all())
+    found = list(db.scalars(select(Message).where(Message.conversation_id == conversation_id).order_by(Message.created_at)).all())
+    sources = defaultdict(list)
+    for row in db.execute(
+        select(
+            MessageCitation.message_id,
+            MessageCitation.chunk_id,
+            DocumentChunk.document_id,
+            MessageCitation.rank_order,
+            MessageCitation.similarity_score,
+            MessageCitation.excerpt,
+        )
+        .join(DocumentChunk, DocumentChunk.id == MessageCitation.chunk_id)
+        .where(MessageCitation.message_id.in_([m.id for m in found]))
+        .order_by(MessageCitation.rank_order)
+    ).mappings():
+        sources[row["message_id"]].append(CitationOut.model_validate(dict(row)))
+    return [MessageOut.model_validate(m).model_copy(update={"citations": sources[m.id]}) for m in found]
 
 
 @router.post("/conversations/{conversation_id}/ask", response_model=ChatAnswer)
@@ -64,3 +83,10 @@ def ask(conversation_id: int, payload: AskRequest, db: DbSession, user: CurrentU
         model_name=assistant.model_name,
         citations=citations,
     )
+
+
+@router.delete("/conversations/{conversation_id}", response_model=MessageResponse)
+def delete_conversation(conversation_id: int, db: DbSession, user: CurrentUser):
+    db.delete(owned_conversation(db, user.id, conversation_id))
+    db.commit()
+    return MessageResponse(message="Conversation deleted")

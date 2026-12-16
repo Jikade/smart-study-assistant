@@ -45,6 +45,25 @@ def _normalize_search_text(value: str) -> str:
     return re.sub(r"\s+", " ", normalized).strip()
 
 
+def _full_heading(text: str, match: re.Match) -> str:
+    """The heading with its next lines when a long all-capitals title was wrapped."""
+    # shortcut: a wrapped title in ordinary letters looks like body text; use font sizes if those matter.
+    lines = [match.group(0).strip()]
+    for line in text[match.end():].split("\n")[1:3]:
+        line = line.strip()
+        if (
+            len(lines[-1]) < 30
+            or len(line) > 80
+            or not line.isupper()
+            or line.endswith((".", ":", ";"))
+            or _HARD_HEADING_RE.match(line)
+            or not lines[0].isupper()
+        ):
+            break
+        lines.append(line)
+    return " ".join(lines)
+
+
 def split_structural_blocks(value: str) -> list[StructuralBlock]:
     """Split BEFORE chunk sizing. Hard headings always start a new block."""
     text = str(value or "").strip()
@@ -60,7 +79,7 @@ def split_structural_blocks(value: str) -> list[StructuralBlock]:
         boundaries.append((0, None))
 
     for match in matches:
-        boundaries.append((match.start(), match.group(0).strip()))
+        boundaries.append((match.start(), _full_heading(text, match)))
 
     blocks: list[StructuralBlock] = []
     for index, (start, heading) in enumerate(boundaries):
@@ -245,6 +264,14 @@ def extract_chapter_number(
     )
 
 
+def _chapter_key(heading: str | None) -> int | str | None:
+    """Chapter number; "CHƯƠNG 3 (TIẾP): ..." is a chapter of its own, not a repeat of chapter 3."""
+    number = extract_chapter_number(heading)
+    if number is not None and re.search(r"(?i)\(\s*(?:tiếp|tiep|tt|continued|cont)\b", str(heading)):
+        return _normalize_search_text(heading)
+    return number
+
+
 def resolve_semantic_section_id(
     *,
     block_text: str,
@@ -335,14 +362,12 @@ def _learning_block_skip_reasons(
                 ] = "short_preamble"
 
     chapter_occurrences: dict[
-        int,
+        int | str,
         list[StructuralBlock],
     ] = {}
 
     for block in blocks:
-        chapter_number = extract_chapter_number(
-            block.heading
-        )
+        chapter_number = _chapter_key(block.heading)
 
         if chapter_number is None:
             continue
@@ -440,7 +465,7 @@ def structural_chunk_text(
     )
 
     chapter_section_map: dict[
-        int,
+        int | str,
         int,
     ] = {}
 
@@ -453,9 +478,7 @@ def structural_chunk_text(
     # PASS 1 — semantic mapping
     # -----------------------------------------------------
     for block in blocks:
-        chapter_number = extract_chapter_number(
-            block.heading
-        )
+        chapter_number = _chapter_key(block.heading)
 
         if block.heading is None:
             # SSA-LI-V1 headingless semantic ownership:

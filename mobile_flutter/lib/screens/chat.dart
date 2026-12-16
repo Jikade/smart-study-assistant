@@ -169,6 +169,10 @@ class _ChatScreenState extends State<ChatScreen> {
       // Câu hỏi và câu trả lời được lưu cùng một lúc, xếp theo id để không bị đảo
       data.sort(
           (a, b) => (a['id'] as int? ?? 0).compareTo(b['id'] as int? ?? 0));
+      for (final m in data) {
+        if (m['id'] is int) _sources[m['id'] as int] = rows(m['citations']);
+      }
+      await _loadNames([for (final m in data) ...rows(m['citations'])]);
       if (mounted) setState(() => messages = data);
     } catch (e) {
       if (mounted) setState(() => error = serverMessage(e));
@@ -262,7 +266,15 @@ class _ChatScreenState extends State<ChatScreen> {
         backgroundColor: c.surface,
         appBar: AppBar(
             backgroundColor: c.surface,
-            title: Text(_convoTitle(widget.conversation))),
+            title: Text(_convoTitle(widget.conversation)),
+            actions: [
+              DeleteButton(
+                  api: widget.api,
+                  path: '/chat/conversations/${widget.conversation['id']}',
+                  noun: 'cuộc trò chuyện',
+                  effect: 'Mọi câu hỏi và câu trả lời trong đó cũng bị xóa.',
+                  onDone: () => Navigator.pop(context)),
+            ]),
         body: SafeArea(
             child: Column(children: [
           Container(
@@ -317,6 +329,8 @@ class _ChatScreenState extends State<ChatScreen> {
                                 key: i == last ? _lastQuestion : null,
                                 time: m['created_at'])
                             : _Answer(
+                                api: widget.api,
+                                id: m['id'],
                                 text: '${m['content']}',
                                 time: m['created_at'],
                                 sources: _sources[m['id']] ?? const []),
@@ -401,7 +415,14 @@ class _Question extends StatelessWidget {
 
 /// Câu trả lời: viết trên trang vở kẻ dòng, dưới là nguồn.
 class _Answer extends StatelessWidget {
-  const _Answer({required this.text, this.time, this.sources = const []});
+  const _Answer(
+      {required this.api,
+      required this.id,
+      required this.text,
+      this.time,
+      this.sources = const []});
+  final Api api;
+  final Object? id;
   final String text;
   final Object? time;
   final List<Json> sources;
@@ -467,6 +488,7 @@ class _Answer extends StatelessWidget {
             Padding(
                 padding: const EdgeInsets.only(top: 10),
                 child: Text(at, style: theme.bodySmall)),
+          ReportButton(api, 'MESSAGE', id),
         ]));
   }
 }

@@ -5,9 +5,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import CurrentUser, DbSession, get_user_roles
+from app.core import login_limit
 from app.core.config import get_settings
 from app.core.security import (
     DUMMY_HASH,
@@ -42,6 +44,11 @@ router = APIRouter(
 )
 
 settings = get_settings()
+
+
+def _user_by_email(db: DbSession, email: str) -> User | None:
+    # Not ilike(): "%" and "_" are legal in an e-mail address and would match other accounts.
+    return db.scalar(select(User).where(func.lower(User.email) == email.lower()))
 
 
 def _issue_pair(
@@ -112,12 +119,7 @@ def register(
 
     email = payload.email.lower().strip()
 
-    existing_user = db.scalar(
-        select(User)
-        .where(
-            User.email.ilike(email)
-        )
-    )
+    existing_user = _user_by_email(db, email)
 
     if existing_user:
 
@@ -138,7 +140,12 @@ def register(
 
     db.add(user)
 
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        # Another request registered this e-mail after the check above.
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Email is already registered") from exc
 
     role = db.scalar(
         select(Role)
@@ -201,14 +208,17 @@ def login(
     db: DbSession,
 ):
 
-    user = db.scalar(
-        select(User)
-        .where(
-            User.email.ilike(
-                payload.email.strip()
-            )
+    email = payload.email.lower().strip()
+    attempt_key = (request.client.host if request.client else "", email)
+    wait = login_limit.start_attempt(attempt_key)
+    if wait:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many failed sign-in attempts. Try again later.",
+            headers={"Retry-After": str(wait)},
         )
-    )
+
+    user = _user_by_email(db, email)
 
     if user is None:
 
@@ -239,6 +249,8 @@ def login(
                 "Invalid email or password"
             ),
         )
+
+    login_limit.clear(attempt_key)
 
     if user.status != "ACTIVE":
 
@@ -300,6 +312,8 @@ def refresh(
             RefreshToken.token_hash
             == token_hash
         )
+        # One use only: a second request waits here and then sees the token revoked.
+        .with_for_update()
     )
 
     now = datetime.now(
@@ -335,9 +349,8 @@ def refresh(
             detail="User is unavailable",
         )
 
+    # Committed together with the new pair, so a failure cannot lose the session.
     row.revoked_at = now
-
-    db.commit()
 
     return _issue_pair(
         db,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from app.core.config import get_settings
 from app.db.models import ExportJob, Flashcard, FlashcardDeck, Question, QuestionOption, Quiz, StudyPlan, StudyTask
 
 settings = get_settings()
+EXPORT_DIR = Path("storage/exports")
 
 
 _PDF_FONT_NAME = "SSAUnicode"
@@ -76,7 +78,11 @@ def _resource_lines(db: Session, resource_type: str, resource_id: int, user_id: 
         if not plan or plan.user_id != user_id:
             raise ValueError("Study plan not found")
         tasks = db.scalars(select(StudyTask).where(StudyTask.plan_id == plan.id).order_by(StudyTask.task_date, StudyTask.sort_order)).all()
-        lines = [f"{t.task_date}: [{t.task_type}] {t.title} ({t.estimated_minutes} phút)" for t in tasks]
+        # A part without a heading is stored as "Section 2"; the apps show it as "Phần 2" too.
+        lines = [
+            f"{t.task_date:%d/%m/%Y}: {re.sub(r'^(Học: )?Section (?=\d+$)', r'\1Phần ', t.title)} ({t.estimated_minutes} phút)"
+            for t in tasks
+        ]
         return plan.title, lines
     raise ValueError("Unsupported resource type")
 
@@ -86,7 +92,7 @@ def create_export(db: Session, user_id: int, resource_type: str, resource_id: in
     db.add(job); db.commit(); db.refresh(job)
     try:
         title, lines = _resource_lines(db, resource_type, resource_id, user_id)
-        out_dir = Path("storage/exports") / str(user_id)
+        out_dir = EXPORT_DIR / str(user_id)
         out_dir.mkdir(parents=True, exist_ok=True)
         suffix = ".docx" if file_format == "DOCX" else ".pdf"
         path = out_dir / f"{resource_type.lower()}_{resource_id}_{job.id}{suffix}"

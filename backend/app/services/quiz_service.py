@@ -3,14 +3,16 @@ from __future__ import annotations
 from time import perf_counter
 
 import json
+import logging
+import random
 import re
 import time
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db.models import (
@@ -43,8 +45,12 @@ from app.services.analytics_service import (
 from app.services.gamification_service import (
     add_xp,
     evaluate_badges,
+    lock_user,
+    start_of_today,
 )
+from app.services.study_plan_service import replan_after_quiz
 from app.services.source_access import (
+    topic_chunk_id,
     validate_owned_active_chunk_ids,
     validate_owned_document_ids,
     validate_owned_subject_id,
@@ -61,14 +67,23 @@ from app.services.quiz_pedagogy import (
     qsp_score,
 )
 
+from app.core.config import get_settings
+from app.services.question_prompt import question_messages, question_task
 from app.services.quiz_domain import (
     DOMAIN_AWARE_QUIZ_VERSION,
     candidate_compatible_with_profile,
     infer_knowledge_profile,
-    question_guidance,
+    maybe_same_person,
+    name_kind,
+    names_of_known_kind,
+    option_shape,
+    person_names,
     rank_domain_candidates,
     structured_distractor_variants,
+    year_inside_period,
 )
+
+logger = logging.getLogger(__name__)
 
 OPTION_KEYS = ("A", "B", "C", "D")
 
@@ -258,6 +273,12 @@ def create_quiz(
         subject_id=payload.subject_id,
     )
 
+    topic_chunk = (
+        topic_chunk_id(db, owner_id, payload.subject_id, payload.section_id)
+        if payload.section_id is not None
+        else None
+    )
+
     quiz = Quiz(
         owner_id=owner_id,
         subject_id=payload.subject_id,
@@ -291,7 +312,7 @@ def create_quiz(
         ):
             question = Question(
                 quiz_id=quiz.id,
-                source_chunk_id=q.source_chunk_id,
+                source_chunk_id=q.source_chunk_id or topic_chunk,
                 question_order=order,
                 question_text=q.question_text,
                 difficulty=q.difficulty,
@@ -872,6 +893,23 @@ def _answer_candidate_source_fit_issue(
 
     if not answer or not evidence:
         return "empty answer/evidence"
+
+    # A table cell on its own says nothing to ask about.
+    if len(re.findall(r"\w+", evidence)) < len(re.findall(r"\w+", answer)) + 3:
+        return "evidence has no context besides the answer"
+
+    # A date is a fact, not a concept that needs a definition.
+    if _daq_option_family(answer) == "DATE":
+        # "nhà Trần (1225 - 1400)": the model asks when it began and gets the year it ended.
+        if re.search(rf"\d\s*[-–]\s*{re.escape(answer)}\s*\)", evidence):
+            return "end year of a period in brackets"
+        return None
+
+    # So is a person, unless the same sentence names somebody else too.
+    if option_shape(answer) == "PERSON":
+        if len(person_names(evidence)) > 1:
+            return "evidence names more than one person"
+        return None
 
     answer_words = re.findall(
         r"\w+",
@@ -3845,6 +3883,135 @@ def _micro_context_score(
     )
 
 
+def _has_usable_answer(text: str, worst_rank: int = 0) -> bool:
+    """True when some sentence states an answer at least as clear as worst_rank."""
+    return any(
+        not _answer_candidate_intrinsic_issue(answer)
+        and not _answer_candidate_source_fit_issue(answer_text=answer, evidence_text=unit)
+        and _answer_clarity_rank(answer, unit) <= worst_rank
+        for unit in _evidence_units_for_context(text)
+        for answer in _answer_candidates_for_evidence(unit) + _daq_extract_atomic_date_values(unit)
+    )
+
+
+def _needs_earlier_text(sentence: str) -> bool:
+    """True for a sentence about an unnamed "he/she/it", or a table row without an end."""
+    return bool(
+        re.match(r"\W*(?:Ông|Bà|Họ|Nó|Đây|Đó|Điều này|Cuộc này)\s(?!Triệu)", sentence)
+        or re.search(r"\s(?:ông|bà|họ)\s+(?:mất|lên|đã|được|bị|là|cho)\b", sentence)
+        or not re.search(r"[.!?…][\"”’)]*\s*$", sentence)
+    )
+
+
+def _difficulty_mismatch(rank: int, shape: str, difficulty: str) -> int:
+    """0 when this answer suits the level. Only an order: a level never leaves a quiz short."""
+    if difficulty == "EASY":
+        return rank
+    if difficulty == "HARD":
+        return {"PERSON": 2, "DATE": 1, "DAY": 1}.get(shape, int(rank > 1))
+    return int(rank > 1)
+
+
+def _asked_answer_counts(db: Session, owner_id: int, chunk_ids: list[int]) -> dict[str, int]:
+    """How often each answer from these chunks was already asked in the learner's quizzes."""
+    rows = db.execute(
+        select(QuestionOption.option_text, func.count())
+        .join(Question, Question.id == QuestionOption.question_id)
+        .join(Quiz, Quiz.id == Question.quiz_id)
+        .where(Quiz.owner_id == owner_id, Question.source_chunk_id.in_(chunk_ids), QuestionOption.is_correct.is_(True))
+        .group_by(QuestionOption.option_text)
+    )
+    counts: dict[str, int] = {}
+    for text, count in rows:
+        norm = _normalize_compare_text(text)
+        counts[norm] = counts.get(norm, 0) + count
+    return counts
+
+
+def _order_years_by_difficulty(answer: str, candidates: list[str], difficulty: str) -> list[str]:
+    """HARD puts the closest years next to the right one, EASY the ones at least ten years away."""
+    if difficulty not in {"EASY", "HARD"} or not re.fullmatch(r"\d{3,4}", answer):
+        return candidates
+
+    def key(value: str) -> int:
+        if not re.fullmatch(r"\d{3,4}", value):
+            return 10_000
+        gap = abs(int(value) - int(answer))
+        return gap if difficulty == "HARD" else int(gap < 10)
+
+    return sorted(candidates, key=key)
+
+
+def _plan_answerable_sentences(
+    chunks: list[DocumentChunk],
+    question_count: int,
+    distractor_pools: dict[int, list[str]],
+    difficulty: str = "MEDIUM",
+    asked_before: dict[str, int] | None = None,
+) -> list[tuple[DocumentChunk, str, str]]:
+    """
+    Pick one sentence and answer per question, each with three distractors of the same kind.
+    EASY asks for people and dates first, HARD for terms and ideas first, MEDIUM mixes them.
+    Facts the learner was asked least often come first. Empty when the documents cannot fill the quiz.
+    """
+    options: list[tuple[DocumentChunk, str, str, int, str, str]] = []
+    asked_before = asked_before or {}
+    seen: set[str] = set()
+    for chunk in chunks:
+        pool = distractor_pools.get(int(chunk.section_id) if chunk.section_id is not None else -1, [])
+        text, _meta = _boundary_safe_source_text((chunk.content or "")[:1600].strip())
+        for sentence in _evidence_units_for_context(text):
+            if sentence[0].islower():  # the rest of a sentence cut at a chunk boundary
+                continue
+            for answer in _answer_candidates_for_evidence(sentence):
+                norm = _normalize_compare_text(answer)
+                rank = _answer_clarity_rank(answer, sentence)
+                if norm in seen or rank > 2 or re.search(r"\(\d", answer):
+                    continue
+                profile = infer_knowledge_profile(answer_text=answer, evidence_text=sentence, source_text=sentence)
+                viable = _daq_viable_distractor_pool(
+                    correct_text=answer,
+                    evidence_text=sentence,
+                    source_text=sentence,
+                    profile=profile,
+                    global_answer_rows=[],
+                    fallback_candidates=pool,
+                )
+                try:
+                    _sanitize_v6_distractors(
+                        model_distractors=[],
+                        answer_text=answer,
+                        evidence_quote=sentence,
+                        slot_answers={},
+                        extra_candidates=viable,
+                    )
+                except ValueError:
+                    continue
+                seen.add(norm)
+                options.append((chunk, sentence, norm, rank, option_shape(answer), answer))
+
+    random.shuffle(options)  # ties below go to a different fact each time
+    planned: list[tuple[DocumentChunk, str, str]] = []
+    used = {"chunk": {}, "shape": {}, "sentence": {}}
+    while options and len(planned) < question_count:
+        best = min(
+            options,
+            key=lambda item: (
+                _needs_earlier_text(item[1]),
+                _difficulty_mismatch(item[3], item[4], difficulty) + asked_before.get(item[2], 0),
+                used["sentence"].get(item[1], 0),
+                used["chunk"].get(int(item[0].id), 0),
+                used["shape"].get(item[4], 0),
+                item[3],
+            ),
+        )
+        options.remove(best)
+        for kind, key in (("chunk", int(best[0].id)), ("shape", best[4]), ("sentence", best[1])):
+            used[kind][key] = used[kind].get(key, 0) + 1
+        planned.append((best[0], best[1], best[5]))
+    return planned if len(planned) == question_count else []
+
+
 def _micro_context_candidates(
     text: str,
 ) -> list[
@@ -3958,6 +4125,17 @@ def _micro_context_candidates(
                 }
             )
 
+    # A window without a usable answer would fail the whole quiz.
+    for rank in (0, 1, 3):
+        usable = [
+            item
+            for item in candidates
+            if _has_usable_answer(item["text"], rank)
+        ]
+        if usable:
+            candidates = usable
+            break
+
     candidates.sort(
         key=lambda item: (
             -float(
@@ -4036,6 +4214,17 @@ def _apply_micro_contexts_to_slots(
                 "source_chunk"
             ]
         )
+
+        # Already one chosen sentence: a window from the same chunk must not replace it.
+        if spec.get("planned_sentence"):
+            output.append({
+                **spec,
+                "micro_context_index": 0,
+                "micro_context_score": _micro_context_score(spec["source_text"]),
+                "micro_context_chars": len(spec["source_text"]),
+                "boundary_cut": False,
+            })
+            continue
 
         chunk_id = int(
             source_chunk.id
@@ -4951,8 +5140,10 @@ def _answer_candidates_for_evidence(
     - formula expression / sides;
     - explicit relation complements such as
       'bao gồm ...', 'là ...', 'dẫn tới ...';
-    - compact comma/semicolon clauses;
-    - final exact-source fallback.
+    - formulas between commas/semicolons;
+    - dates.
+
+    Never a cut-off clause: no answer is better than a fragment.
     """
 
     raw = re.sub(
@@ -5053,6 +5244,26 @@ def _answer_candidates_for_evidence(
 
         add(
             prefix
+        )
+
+    for name in person_names(raw) + _daq_extract_atomic_date_values(raw):
+        add(name)
+
+    # The defined concept in "X là Y" is a complete answer even when Y is too long.
+    subject = re.match(
+        r"([^,;:.]+?)\s+là\s",
+        stripped,
+    )
+
+    if (
+        subject
+        and stripped[0].isupper()
+        and _looks_like_concept_label(
+            subject.group(1)
+        )
+    ):
+        add(
+            subject.group(1)
         )
 
     # 2) Quoted concepts.
@@ -5178,43 +5389,14 @@ def _answer_candidates_for_evidence(
             )
         )
 
-        if mixed_formula_transition:
+        # Only formulas: a clause cut out at its commas is not an answer.
+        if mixed_formula_transition or "=" not in part:
             continue
 
         add(
             part
         )
 
-    # 6) Exact-source fallback:
-    # use a leading contiguous span rather than inventing
-    # or paraphrasing an answer.
-    if not candidates:
-        words_with_spans = list(
-            re.finditer(
-                r"\S+",
-                stripped,
-            )
-        )
-
-        if words_with_spans:
-            take = min(
-                10,
-                len(
-                    words_with_spans
-                ),
-            )
-
-            end_index = (
-                words_with_spans[
-                    take - 1
-                ].end()
-            )
-
-            add(
-                stripped[
-                    :end_index
-                ]
-            )
 
     return candidates
 
@@ -6242,7 +6424,7 @@ def _build_section_distractor_pool(
             set(),
         )
 
-        for answer_spec in answer_catalog.values():
+        for answer_spec in [*answer_catalog.values(), *({"text": name} for name in names_of_known_kind(content))]:
             candidate = str(
                 answer_spec.get(
                     "text",
@@ -6522,6 +6704,19 @@ def _sanitize_v6_distractors(
                 != correct_option_family
             ):
                 return False
+
+        # All four options must be the same kind of thing: a year next to years,
+        # a person next to people, an action next to actions.
+        if "=" not in answer_text and option_shape(text) != option_shape(answer_text):
+            return False
+
+        # A country next to countries, an event next to events; and never two names of one person.
+        if name_kind(text) != name_kind(answer_text) or year_inside_period(text, evidence_quote):
+            return False
+        if option_shape(answer_text) == "PERSON" and any(
+            maybe_same_person(text, other) for other in [answer_text, *accepted]
+        ):
+            return False
 
         # DQH-V1.1 shape-parallelism guard.
         #
@@ -9207,11 +9402,8 @@ def _apply_semantic_distractor_catalog(
             if str(value or "").strip()
         }
 
-        combined_source = (
-            preferred
-            if len(preferred_unique) >= 3
-            else preferred + fallback
-        )
+        # The final check may refuse any of the preferred ones, so keep the rest as spares.
+        combined_source = preferred + fallback
 
         merged: list[str] = []
         seen: set[str] = {
@@ -9590,11 +9782,11 @@ def _daq_extract_atomic_date_values(
                 value
             )
 
-    # Then four-digit years.
+    # Then four-digit years, and three-digit ones written as "năm 968".
     for match in re.finditer(
         r"(?<!\d)"
-        r"(?:1\d{3}|20\d{2})"
-        r"(?!\d)",
+        r"(?:1\d{3}|20\d{2}|(?<=[Nn]ăm )\d{3})"
+        r"(?![\d/-])(?!\s+(?:năm|TCN))",
         text,
     ):
         value = match.group(0)
@@ -10427,6 +10619,11 @@ def _daq_viable_distractor_pool(
         _daq_correct_answer_issue(
             correct_text
         )
+        or _answer_candidate_intrinsic_issue(correct_text)
+        or _answer_candidate_source_fit_issue(
+            answer_text=correct_text,
+            evidence_text=evidence_text,
+        )
     )
 
     if correct_issue:
@@ -10644,6 +10841,18 @@ def _daq_match_unique_viable_candidates(
     return chosen_by_slot
 
 
+def _answer_clarity_rank(answer_text: str, evidence_text: str) -> int:
+    """0: a date or person. 1: a term the sentence names or defines. 2: a loose phrase. 3: an action."""
+    shape = option_shape(answer_text)
+    if shape in {"DATE", "DAY", "PERSON"}:
+        return 0
+    if shape == "CLAUSE":
+        return 3
+    term = re.escape(answer_text)
+    named = rf"^\W*{term}\s*(?::|là\s)|[\"“]{term}[\"”]|(?:gọi|tên|hiệu) là\s+\W?{term}"
+    return 1 if re.search(named, evidence_text, flags=re.IGNORECASE) else 2
+
+
 def _daq_rebalance_fixed_choices_for_viability(
     *,
     slot_specs: list[dict],
@@ -10657,6 +10866,10 @@ def _daq_rebalance_fixed_choices_for_viability(
     """DAQ-V1.12 global viability evaluation + unique answer matching."""
     source_by_slot = {
         str(spec.get("id")): str(spec.get("source_text", "") or "")
+        for spec in slot_specs
+    }
+    planned_by_slot = {
+        str(spec.get("id")): _normalize_compare_text(spec.get("planned_answer") or "")
         for spec in slot_specs
     }
 
@@ -10784,6 +10997,8 @@ def _daq_rebalance_fixed_choices_for_viability(
             priority = (
                 0 if viable else 1,
                 0 if not reserved_now else 1,
+                0 if norm == planned_by_slot.get(slot_id) else 1,
+                max(1, _answer_clarity_rank(answer_text, evidence_text)),
                 0 if bool(row.get("is_current")) else 1,
                 -structured_count,
                 -len(pool),
@@ -11006,6 +11221,11 @@ def _generate_compact_slot_questions(
         ),
     )
 
+    for slot_id, choice in fixed_choice_by_slot.items():
+        distractor_candidates_by_slot[slot_id] = _order_years_by_difficulty(
+            choice["answer_text"], list(distractor_candidates_by_slot.get(slot_id) or []), difficulty
+        )
+
     retry_context = (
         retry_context
         or {}
@@ -11049,163 +11269,16 @@ def _generate_compact_slot_questions(
             }
         )
 
-    retry_block = ""
-
-    if retry_rows:
-        retry_block = f"""
-These slots are replacements for rejected candidates.
-Create a NEW safer question for every listed slot.
-
-RETRY_CONTEXT:
-{json.dumps(
-    retry_rows,
-    ensure_ascii=False,
-)}
-""".strip()
-
-    task_rows: list[
-        dict
-    ] = []
-
-    for slot in slots:
-        slot_id = str(
-            slot[
-                "slot"
-            ]
+    task_rows = [
+        question_task(
+            str(slot["slot"]),
+            choice["answer_text"],
+            choice["evidence_text"],
+            _text_language_hint(choice["evidence_text"]),
         )
-
-        choice = (
-            fixed_choice_by_slot[
-                slot_id
-            ]
-        )
-
-        knowledge_profile = (
-            infer_knowledge_profile(
-                answer_text=str(
-                    choice[
-                        "answer_text"
-                    ]
-                ),
-                evidence_text=str(
-                    choice.get(
-                        "evidence_text",
-                        "",
-                    )
-                    or ""
-                ),
-            )
-        )
-
-        task_rows.append(
-            {
-                "slot": (
-                    slot_id
-                ),
-                "correct_answer": (
-                    choice[
-                        "answer_text"
-                    ]
-                ),
-                "answer_kind": (
-                    knowledge_profile.knowledge_type
-                ),
-                "domain": (
-                    knowledge_profile.domain
-                ),
-                "guidance": (
-                    question_guidance(
-                        knowledge_profile
-                    )
-                ),
-                "language": (
-                    _text_language_hint(
-                        choice[
-                            "evidence_text"
-                        ]
-                    )
-                ),
-                "evidence": (
-                    choice[
-                        "evidence_text"
-                    ]
-                ),
-            }
-        )
-
-    expected_slots = [
-        str(slot["slot"])
         for slot in slots
+        for choice in [fixed_choice_by_slot[str(slot["slot"])]]
     ]
-    task_count = len(task_rows)
-
-    output_skeleton = {
-        "items": [
-            {
-                "slot": slot_id,
-                "q": "question",
-            }
-            for slot_id in expected_slots
-        ]
-    }
-
-    prompt = f"""
-Create exactly {task_count} study-question stem item(s).
-There is exactly ONE output item for EACH task.
-
-Difficulty: {difficulty}
-Use the same language as each task.
-
-TASK_COUNT: {task_count}
-REQUIRED_SLOTS:
-{json.dumps(expected_slots, ensure_ascii=False)}
-
-TASKS:
-{json.dumps(task_rows, ensure_ascii=False)}
-
-{retry_block}
-
-OUTPUT SHAPE FOR THIS REQUEST:
-{json.dumps(output_skeleton, ensure_ascii=False)}
-
-STRICT OUTPUT CONTRACT:
-- response.items MUST contain exactly {task_count} item(s);
-- include every REQUIRED_SLOTS value exactly once;
-- preserve each slot exactly as supplied by backend;
-- do NOT stop after the first item;
-- return ONLY slot and q;
-- do NOT return d, distractors, options, evidence IDs,
-  answer IDs, correct keys, explanations, or Markdown.
-
-QUESTION-STEM RULES:
-- q must be <= 20 words;
-- backend already owns the correct answer and all options;
-- write q so the backend-owned correct answer answers q directly;
-- NEVER copy the full correct answer into q;
-- avoid wording that gives away the answer by repeating most
-  of its meaningful words;
-- use the same language as the task;
-- FOLLOW each task's guidance field and answer_kind;
-- TERM: ask a natural definition/identification question;
-- PERSON: ask WHO and include role/event context;
-- DATE: ask WHEN/WHICH YEAR and name the event;
-- PLACE: ask WHERE/WHICH PLACE from an explicit geographic fact;
-- EVENT: ask WHICH EVENT using a direct identifying fact;
-- PROCESS: ask WHICH PROCESS/MECHANISM from explicit evidence;
-- NUMERIC: ask for the VALUE and preserve quantity/unit context;
-- FORMULA: ask for the formula/expression with explicit context;
-- CHEMICAL_FORMULA: ask only when substance->formula mapping is explicit;
-- CHEMICAL_EQUATION: ask only when the full reaction is explicit;
-- never use context-poor wording such as "sau khi thay đổi",
-  "điều này", "nó", or "khi đó" without naming the subject;
-- do not ask plural/list questions unless the supplied answer
-  contains multiple elements;
-- ask only a direct FACT, DEFINITION, or FORMULA question;
-- do not ask why, cause, effect, purpose, requirement,
-  inference, or multi-step reasoning;
-- if a direct question would reveal the answer, write a
-  source-grounded fill-in-the-blank stem instead.
-""".strip()
 
     max_output_tokens = min(
         500,
@@ -11218,28 +11291,14 @@ QUESTION-STEM RULES:
 
     started = perf_counter()
     result = provider.chat(
-        [
-            {
-                "role": "system",
-                "content": (
-                    "Generate compact grounded "
-                    "MCQs for backend-owned slots. "
-                    "Return strict JSON only."
-                ),
-            },
-            {
-                "role": "user",
-                "content": (
-                    prompt
-                ),
-            },
-        ],
+        question_messages(task_rows, difficulty, retry_rows),
         json_mode=True,
         temperature=0.0,
         max_tokens=(
             max_output_tokens
         ),
         reasoning_effort="none",
+        model=get_settings().ai_quiz_model,
     )
 
     duration_ms = (
@@ -14289,6 +14348,8 @@ def generate_quiz(
             == payload.subject_id
         )
 
+    unfiltered_stmt = stmt
+
     if normalized_section_ids:
         stmt = stmt.where(
             DocumentChunk.section_id.in_(
@@ -14371,7 +14432,32 @@ def generate_quiz(
             ),
         )
 
-    selected_chunks = (
+    section_distractor_pool = (
+        _build_section_distractor_pool(
+            # A quiz on a few topics still needs wrong options from the rest of the documents.
+            list(
+                db.scalars(
+                    unfiltered_stmt.order_by(
+                        DocumentChunk.document_id,
+                        DocumentChunk.chunk_index,
+                    ).limit(120)
+                ).all()
+            )
+            if normalized_section_ids
+            else all_chunks
+        )
+    )
+    planned_sentences = _plan_answerable_sentences(
+        candidate_chunks,
+        payload.question_count,
+        section_distractor_pool,
+        payload.difficulty,
+        _asked_answer_counts(db, owner_id, [int(chunk.id) for chunk in candidate_chunks]),
+    )
+
+    selected_chunks = list(
+        {int(chunk.id): chunk for chunk, *_ in planned_sentences}.values()
+    ) or (
         _select_source_chunks(
             candidate_chunks,
             payload.question_count,
@@ -14413,6 +14499,12 @@ def generate_quiz(
             payload.question_count,
         )
     )
+
+    sentences_by_chunk: dict[int, list[tuple[str, str]]] = {}
+    for chunk, sentence, answer in planned_sentences:
+        sentences_by_chunk.setdefault(int(chunk.id), []).append((sentence, answer))
+    if planned_sentences:
+        allocation = [(chunk, len(sentences_by_chunk[int(chunk.id)])) for chunk in selected_chunks]
 
     if not allocation:
         raise HTTPException(
@@ -14457,12 +14549,6 @@ def generate_quiz(
         dict
     ] = []
 
-    section_distractor_pool = (
-        _build_section_distractor_pool(
-            all_chunks
-        )
-    )
-
     for (
         source_chunk,
         questions_for_chunk,
@@ -14486,11 +14572,17 @@ def generate_quiz(
                 ),
             )
 
-        for _ in range(
+        planned_texts = sentences_by_chunk.get(int(source_chunk.id))
+        for question_index in range(
             questions_for_chunk
         ):
+            planned_answer = None
+            if planned_texts:
+                source_text, planned_answer = planned_texts[question_index]
             generation_slot_specs.append(
                 {
+                    "planned_answer": planned_answer,
+                    "planned_sentence": bool(planned_texts),
                     "id": str(
                         len(
                             generation_slot_specs
@@ -15221,6 +15313,7 @@ def generate_quiz(
                             "source_text"
                         ]
                     ),
+                    "planned_answer": item.get("planned_answer"),
                     "extra_distractor_candidates": (
                         retry_pool
                     ),
@@ -15592,6 +15685,7 @@ def generate_quiz(
                     "source_text"
                 ]
             ),
+            "planned_answer": missing_item.get("planned_answer"),
             "extra_distractor_candidates": (
                 single_pool
             ),
@@ -16607,6 +16701,7 @@ def generate_quiz(
 
                 except (
                     AIProviderError,
+                    QuizPreflightCapacityError,
                     json.JSONDecodeError,
                     KeyError,
                     TypeError,
@@ -17685,12 +17780,19 @@ def start_attempt(
 # SUBMIT QUIZ ATTEMPT
 # =========================================================
 
+# The apps submit by themselves when the time is up. A browser may run the clock of a hidden tab
+# only once a minute, so the answers can arrive that much later.
+SUBMIT_GRACE = timedelta(seconds=90)
+
 
 def submit_attempt(
     db: Session,
     attempt: QuizAttempt,
     answers: list[dict],
 ) -> QuizAttempt:
+
+    lock_user(db, attempt.user_id)
+    db.refresh(attempt)
 
     if attempt.status != "IN_PROGRESS":
         raise HTTPException(
@@ -17707,6 +17809,15 @@ def submit_attempt(
         raise HTTPException(
             status_code=404,
             detail="Quiz not found",
+        )
+
+    if quiz.duration_minutes and (
+        datetime.now(timezone.utc)
+        > attempt.started_at + timedelta(minutes=quiz.duration_minutes) + SUBMIT_GRACE
+    ):
+        raise HTTPException(
+            status_code=410,
+            detail="The time limit of this attempt has passed",
         )
 
     questions = list(
@@ -18010,7 +18121,21 @@ def submit_attempt(
     # GAMIFICATION
     # =====================================================
 
-    xp = 10 + correct_count * 2
+    # XP once a day per quiz and only for an answered attempt, so repeating is practice, not farming.
+    rewarded_today = db.scalar(
+        select(QuizAttempt.id)
+        .where(
+            QuizAttempt.user_id == attempt.user_id,
+            QuizAttempt.quiz_id == attempt.quiz_id,
+            QuizAttempt.id != attempt.id,
+            QuizAttempt.status == "SUBMITTED",
+            QuizAttempt.submitted_at >= start_of_today(),
+            QuizAttempt.correct_count + QuizAttempt.wrong_count > 0,
+        )
+        .limit(1)
+    )
+    answered = correct_count + wrong_count > 0
+    xp = 10 + correct_count * 2 if answered and not rewarded_today else 0
 
     add_xp(
         db,
@@ -18034,6 +18159,17 @@ def submit_attempt(
     # =====================================================
 
     db.commit()
+
+    # The attempt is already saved; a planning failure must not report it as lost.
+    try:
+        replan_after_quiz(
+            db,
+            attempt.user_id,
+            quiz.subject_id,
+        )
+    except Exception:
+        db.rollback()
+        logger.exception("Could not replan after attempt %s", attempt.id)
 
     db.refresh(attempt)
 

@@ -665,21 +665,112 @@ Future<bool> confirm(BuildContext context, String message,
         }) ??
     false;
 
+/// Nút để người học báo nội dung AI sai. [type]: QUESTION, MESSAGE hoặc FLASHCARD.
+class ReportButton extends StatelessWidget {
+  const ReportButton(this.api, this.type, this.id, {super.key});
+  final Api api;
+  final String type;
+  final Object? id;
+
+  Future<void> _report(BuildContext context) async {
+    final value = await fieldsDialog(context, 'Báo nội dung sai',
+        const {'reason': 'Nội dung sai ở đâu?'},
+        ok: 'Gửi báo cáo', maxLength: 1000);
+    if (value == null) return;
+    try {
+      await api.post('/content-reports',
+          {'content_type': type, 'content_id': id, ...value});
+      if (context.mounted) toast(context, 'Đã gửi báo cáo. Cảm ơn bạn.');
+    } catch (e) {
+      if (context.mounted) {
+        toast(context,
+            serverMessage(e, const {404: 'Nội dung này không còn nữa.'}));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+          onPressed: () => _report(context),
+          icon: const Icon(Icons.flag_outlined, size: 18),
+          label: const Text('Báo nội dung sai')));
+}
+
+/// Nút hình thùng rác: hỏi lại, xóa [path] trên máy chủ rồi gọi [onDone].
+class DeleteButton extends StatefulWidget {
+  const DeleteButton(
+      {super.key,
+      required this.api,
+      required this.path,
+      required this.noun,
+      required this.effect,
+      required this.onDone});
+  final Api api;
+  final String path, noun, effect;
+  final VoidCallback onDone;
+  @override
+  State<DeleteButton> createState() => _DeleteButtonState();
+}
+
+class _DeleteButtonState extends State<DeleteButton> {
+  bool busy = false;
+
+  Future<void> _delete() async {
+    if (!await confirm(context, '${widget.effect} Không thể hoàn tác.',
+        title: 'Xóa ${widget.noun} này?',
+        ok: 'Xóa ${widget.noun}',
+        cancel: 'Giữ lại',
+        danger: true)) {
+      return;
+    }
+    if (!mounted) return;
+    setState(() => busy = true);
+    try {
+      await widget.api.delete(widget.path);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => busy = false);
+      toast(context,
+          serverMessage(e, const {404: 'Mục này đã được xóa trước đó.'}));
+      return;
+    }
+    if (!mounted) return;
+    toast(context, 'Đã xóa ${widget.noun}');
+    widget.onDone();
+  }
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+      tooltip: 'Xóa ${widget.noun}',
+      color: StudyColors.of(context).brickDeep,
+      icon: const Icon(Icons.delete_outline),
+      onPressed: busy ? null : _delete);
+}
+
 /// Hộp nhập vài ô chữ. Trả về null khi hủy.
 Future<Json?> fieldsDialog(
         BuildContext context, String title, Map<String, String> fields,
-        {Json initial = const {}, String ok = 'Tiếp tục', int? maxLength}) =>
+        {Json initial = const {},
+        String ok = 'Tiếp tục',
+        int? maxLength,
+        bool secret = false}) =>
     showDialog<Json>(
         context: context,
-        builder: (_) => _FieldsDialog(title, fields, initial, ok, maxLength));
+        builder: (_) => _FieldsDialog(
+            title, fields, initial, ok, maxLength, secret));
 
 class _FieldsDialog extends StatefulWidget {
   const _FieldsDialog(
-      this.title, this.fields, this.initial, this.ok, this.maxLength);
+      this.title, this.fields, this.initial, this.ok, this.maxLength, this.secret);
   final String title, ok;
   final Map<String, String> fields;
   final Json initial;
   final int? maxLength;
+
+  /// Nhập mật khẩu: che chữ và giữ nguyên dấu cách.
+  final bool secret;
   @override
   State<_FieldsDialog> createState() => _FieldsDialogState();
 }
@@ -701,8 +792,10 @@ class _FieldsDialogState extends State<_FieldsDialog> {
 
   void _submit() {
     if (!form.currentState!.validate()) return;
-    Navigator.pop(context,
-        {for (final e in controllers.entries) e.key: e.value.text.trim()});
+    Navigator.pop(context, {
+      for (final e in controllers.entries)
+        e.key: widget.secret ? e.value.text : e.value.text.trim()
+    });
   }
 
   @override
@@ -721,6 +814,7 @@ class _FieldsDialogState extends State<_FieldsDialog> {
                             padding: const EdgeInsets.only(top: 12),
                             child: TextFormField(
                                 controller: controllers[e.key],
+                                obscureText: widget.secret,
                                 autofocus: e.key == widget.fields.keys.first,
                                 maxLength: widget.maxLength,
                                 textInputAction: e.key == last

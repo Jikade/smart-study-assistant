@@ -477,11 +477,14 @@ class _HomeScreenState extends State<HomeScreen> {
                                     ]))))))));
   }
 
-  /// Điểm kinh nghiệm trên thước kẻ: mỗi 100 XP lên một cấp.
+  /// Điểm kinh nghiệm trên thước kẻ. Khớp add_xp của backend: cấp n bắt đầu từ 100·(n−1)² XP.
   Widget _rhythm(BuildContext context, Map data) {
     final text = Theme.of(context).textTheme, c = StudyColors.of(context);
     final xp = (data['xp_total'] as num?)?.toInt() ?? 0;
-    final level = (data['level_no'] as num?)?.toInt();
+    final level = (data['level_no'] as num?)?.toInt() ?? 1;
+    final from = 100 * (level - 1) * (level - 1);
+    final size = 100 * level * level - from;
+    final gained = (xp - from).clamp(0, size);
     final longest = (data['longest_streak'] as num?)?.toInt() ?? 0;
     return Panel(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -490,9 +493,8 @@ class _HomeScreenState extends State<HomeScreen> {
         CountUp(xp, style: text.displaySmall),
         Text(' XP', style: text.headlineMedium),
       ]),
-      if (level != null)
-        Text('Cấp $level, còn ${100 - xp % 100} XP nữa lên cấp ${level + 1}',
-            style: text.bodyLarge!.copyWith(color: c.inkSoft)),
+      Text('Cấp $level, còn ${size - gained} XP nữa lên cấp ${level + 1}',
+          style: text.bodyLarge!.copyWith(color: c.inkSoft)),
       const SizedBox(height: 12),
       ExcludeSemantics(
           child: SizedBox(
@@ -500,7 +502,7 @@ class _HomeScreenState extends State<HomeScreen> {
               width: double.infinity,
               child: CustomPaint(
                   painter:
-                      _RulerPainter(xp % 100 / 100, c.clay, c.wood, c.ink)))),
+                      _RulerPainter(gained / size, c.clay, c.wood, c.ink)))),
       const SizedBox(height: 12),
       Text(
           longest > 0
@@ -583,7 +585,34 @@ class ProfileScreen extends StatelessWidget {
                 }
               },
             ),
+            const SizedBox(height: 10),
+            ActionButton(
+                label: 'Xóa tài khoản',
+                secondary: true,
+                danger: true,
+                icon: Icons.delete_outline,
+                errorText: (e) => serverMessage(e, const {
+                      403: 'Mật khẩu chưa đúng.',
+                      429: 'Nhập sai quá nhiều lần. Thử lại sau 15 phút.',
+                    }),
+                action: () => _deleteAccount(context)),
           ]));
+
+  Future<void> _deleteAccount(BuildContext context) async {
+    if (!await confirm(context,
+        'Mọi tài liệu, quiz, bộ thẻ, kế hoạch, cuộc trò chuyện và điểm của bạn sẽ bị xóa vĩnh viễn. Không thể hoàn tác.',
+        title: 'Xóa tài khoản?',
+        ok: 'Tiếp tục',
+        cancel: 'Giữ lại',
+        danger: true)) {
+      return;
+    }
+    if (!context.mounted) return;
+    final value = await fieldsDialog(
+        context, 'Nhập mật khẩu để xác nhận', const {'password': 'Mật khẩu'},
+        ok: 'Xóa tài khoản', secret: true);
+    if (value != null) await api.deleteAccount('${value['password']}');
+  }
 
   /// Một tờ giấy gom các dòng cùng nhóm.
   Widget _group(BuildContext context, String title, List<Widget> children) =>

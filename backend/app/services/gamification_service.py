@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -11,10 +11,21 @@ from app.db.models import (
     DailyLearningStat,
     FlashcardReview,
     QuizAttempt,
+    User,
     UserBadge,
     UserGamification,
     XpTransaction,
 )
+
+
+def lock_user(db: Session, user_id: int) -> None:
+    """Make simultaneous actions of one learner wait for each other until commit."""
+    # key_share: rows that only reference the user can still be added meanwhile.
+    db.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
+
+
+def start_of_today() -> datetime:
+    return datetime.combine(date.today(), time.min).astimezone()
 
 
 # =========================================================
@@ -88,6 +99,13 @@ def touch_streak(
     )
 
     row.last_study_date = today
+
+
+def live_streak(row: UserGamification) -> int:
+    """The stored streak only changes when the learner studies, so a missed day ends it here."""
+    if row.last_study_date is None or row.last_study_date < date.today() - timedelta(days=1):
+        return 0
+    return int(row.current_streak or 0)
 
 
 # =========================================================
@@ -169,6 +187,8 @@ def add_xp(
     - streak
     - XP transaction
     - daily XP statistic
+
+    Amount 0: the activity keeps the streak but earns nothing.
     """
 
     row = ensure_gamification(
@@ -193,6 +213,8 @@ def add_xp(
     )
 
     touch_streak(row)
+    if not amount:
+        return row
 
     # -----------------------------------------------------
     # XP transaction

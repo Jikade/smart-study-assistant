@@ -997,7 +997,21 @@ class LearningDetail extends StatelessWidget {
         ? 'Bộ thẻ này không còn nữa. Quay lại danh sách để cập nhật.'
         : 'Quiz này không còn nữa. Quay lại danh sách để cập nhật.';
     return Scaffold(
-        appBar: AppBar(title: Text(deck ? 'Chi tiết bộ thẻ' : 'Chi tiết quiz')),
+        appBar: AppBar(
+            title: Text(deck ? 'Chi tiết bộ thẻ' : 'Chi tiết quiz'),
+            actions: [
+              if (item['owner_id'] == api.user?['id'])
+                DeleteButton(
+                    api: api,
+                    path: deck
+                        ? '/flashcards/decks/${item['id']}'
+                        : '/quizzes/${item['id']}',
+                    noun: deck ? 'bộ thẻ' : 'quiz',
+                    effect: deck
+                        ? 'Mọi thẻ, lịch ôn và bài chia sẻ của bộ này cũng bị xóa.'
+                        : 'Câu hỏi, các lần làm bài và bài chia sẻ của quiz này cũng bị xóa.',
+                    onDone: () => Navigator.pop(context)),
+            ]),
         body: ListView(
             padding: EdgeInsets.fromLTRB(
                 20, 8, 20, MediaQuery.paddingOf(context).bottom + 24),
@@ -1071,7 +1085,11 @@ class LearningDetail extends StatelessWidget {
                   label: 'Chia sẻ lên cộng đồng',
                   icon: Icons.people_outline,
                   secondary: true,
-                  errorText: (e) => serverMessage(e, {404: gone}),
+                  errorText: (e) => serverMessage(e, {
+                        400:
+                            'Quiz này chưa có câu hỏi nên chưa chia sẻ được.',
+                        404: gone,
+                      }),
                   action: () => _share(context)),
             ]));
   }
@@ -1225,7 +1243,10 @@ class _QuizScreenState extends State<QuizScreen> {
     if (!mounted || result != null) return;
     final d = deadline!.difference(DateTime.now());
     setState(() => remaining = d.isNegative ? Duration.zero : d);
-    if (d <= Duration.zero) timer?.cancel();
+    if (d <= Duration.zero) {
+      timer?.cancel();
+      submit();
+    }
   }
 
   @override
@@ -1242,7 +1263,7 @@ class _QuizScreenState extends State<QuizScreen> {
 
   Future<void> submit() async {
     if (busy) return;
-    if (!submitted) {
+    if (!submitted && remaining != Duration.zero) {
       final blank = questions.length - answers.length;
       final ok = await confirm(
           context,
@@ -1252,7 +1273,8 @@ class _QuizScreenState extends State<QuizScreen> {
           title: blank > 0 ? 'Còn $blank câu chưa trả lời' : 'Nộp bài?',
           ok: blank > 0 ? 'Nộp luôn' : 'Nộp bài',
           cancel: 'Làm tiếp');
-      if (!mounted) return;
+      // Hết giờ trong lúc đang hỏi thì bài đã tự nộp
+      if (!mounted || busy || submitted) return;
       if (!ok) {
         if (blank > 0) {
           go(questions.indexWhere((q) => !answers.containsKey(q['id'])));
@@ -1290,9 +1312,12 @@ class _QuizScreenState extends State<QuizScreen> {
       if (mounted) {
         final why =
             serverMessage(e, const {404: 'Không tìm thấy lượt làm bài này.'});
+        final late = e is ApiException && e.status == 410;
         setState(() => error = submitted
             ? 'Bài đã nộp nhưng chưa lấy được kết quả. $why'
-            : '$why Các câu bạn chọn vẫn còn, bấm Nộp bài để thử lại.');
+            : late
+                ? 'Bài nộp trễ quá lâu nên không được chấm. Thoát rồi mở quiz để làm lại.'
+                : '$why Các câu bạn chọn vẫn còn, bấm Nộp bài để thử lại.');
       }
     } finally {
       if (mounted) setState(() => busy = false);
@@ -1313,7 +1338,7 @@ class _QuizScreenState extends State<QuizScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (result != null) return _QuizResult(result!);
+    if (result != null) return _QuizResult(widget.api, result!);
     if (questions.isEmpty) {
       return Scaffold(
           appBar: AppBar(title: Text(widget.title)),
@@ -1398,7 +1423,7 @@ class _QuizScreenState extends State<QuizScreen> {
     final locked = busy || submitted || expired;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (expired && !submitted) ...[
-        const ErrorNote('Đã hết giờ. Hãy nộp bài để xem kết quả.'),
+        const ErrorNote('Đã hết giờ. Bài được nộp tự động.'),
         const SizedBox(height: 14),
       ],
       Panel(
@@ -1522,7 +1547,8 @@ class _ProgressBar extends StatelessWidget {
 
 /// Bài đã chấm: điểm khoanh bút đỏ, rồi từng câu kèm giải thích.
 class _QuizResult extends StatefulWidget {
-  const _QuizResult(this.result);
+  const _QuizResult(this.api, this.result);
+  final Api api;
   final Json result;
   @override
   State<_QuizResult> createState() => _QuizResultState();
@@ -1702,6 +1728,7 @@ class _QuizResultState extends State<_QuizResult> {
                 const SizedBox(height: 2),
                 Text(why, style: text.bodyLarge),
               ],
+              ReportButton(widget.api, 'QUESTION', a['question_id']),
             ])));
   }
 }
@@ -1797,7 +1824,10 @@ class _ReviewScreenState extends State<ReviewScreen> {
   Widget build(BuildContext context) {
     final total = widget.cards.length;
     return Scaffold(
-        appBar: AppBar(title: Text(widget.title)),
+        appBar: AppBar(title: Text(widget.title), actions: [
+          if (seen && index < total)
+            ReportButton(widget.api, 'FLASHCARD', widget.cards[index]['id'])
+        ]),
         body: index >= total ? _done(context, total) : _card(context, total));
   }
 

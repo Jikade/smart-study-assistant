@@ -410,6 +410,7 @@ class StudyPlan(Base):
     start_date = mapped_column(Date, nullable=False)
     exam_date = mapped_column(Date, nullable=True)
     daily_minutes = mapped_column(Integer, nullable=False, server_default=text('60'))
+    target_score = mapped_column(Numeric(3, 1), nullable=True)
     status = mapped_column(String(20), nullable=False, server_default=text("'ACTIVE'"))
     generated_by_ai = mapped_column(Boolean, nullable=False, server_default=text('TRUE'))
     generation_notes = mapped_column(Text, nullable=True)
@@ -584,6 +585,17 @@ class Notification(Base):
     payload = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     is_read = mapped_column(Boolean, nullable=False, server_default=text('FALSE'))
     read_at = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at = mapped_column(DateTime(timezone=True), nullable=False, server_default=text('CURRENT_TIMESTAMP'))
+
+
+class ContentReport(Base):
+    __tablename__ = "content_reports"
+    id = mapped_column(BigInteger, primary_key=True)
+    user_id = mapped_column(BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    content_type = mapped_column(String(20), nullable=False)
+    content_id = mapped_column(BigInteger, nullable=False)
+    content = mapped_column(Text, nullable=False)
+    reason = mapped_column(Text, nullable=False)
     created_at = mapped_column(DateTime(timezone=True), nullable=False, server_default=text('CURRENT_TIMESTAMP'))
 
 

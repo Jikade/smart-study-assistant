@@ -41,6 +41,7 @@ class AIProvider:
             ]
             | None
         ) = None,
+        model: str | None = None,
     ) -> AIChatResult:
         raise NotImplementedError
 
@@ -76,6 +77,7 @@ class DisabledAIProvider(AIProvider):
             ]
             | None
         ) = None,
+        model: str | None = None,
     ) -> AIChatResult:
         raise AIProviderError(
             "AI_PROVIDER is disabled. " "Configure an AI endpoint in .env."
@@ -213,6 +215,7 @@ class OpenAICompatibleProvider(AIProvider):
             ]
             | None
         ) = None,
+        model: str | None = None,
     ) -> AIChatResult:
 
         if not settings.ai_chat_model:
@@ -226,6 +229,7 @@ class OpenAICompatibleProvider(AIProvider):
                 temperature=temperature,
                 max_tokens=max_tokens,
                 reasoning_effort=reasoning_effort,
+                model=model or settings.ai_chat_model,
             )
 
         # Preserve generic OpenAI-compatible fallback.
@@ -235,6 +239,7 @@ class OpenAICompatibleProvider(AIProvider):
             temperature=temperature,
             max_tokens=max_tokens,
             reasoning_effort=reasoning_effort,
+            model=model or settings.ai_chat_model,
         )
 
     # =====================================================
@@ -257,6 +262,7 @@ class OpenAICompatibleProvider(AIProvider):
             ]
             | None
         ),
+        model: str,
     ) -> AIChatResult:
         """
         Native Ollama /api/chat.
@@ -289,7 +295,7 @@ class OpenAICompatibleProvider(AIProvider):
             str,
             Any,
         ] = {
-            "model": (settings.ai_chat_model),
+            "model": model,
             "messages": messages,
             "stream": False,
             "think": (think_enabled),
@@ -393,7 +399,7 @@ class OpenAICompatibleProvider(AIProvider):
         print(
             "[AI PERF] "
             "provider=ollama_native "
-            f"model={settings.ai_chat_model} "
+            f"model={model} "
             f"think={str(think_enabled).lower()} "
             f"json={str(json_mode).lower()} "
             f"wall_ms={elapsed_ms:.2f} "
@@ -406,7 +412,7 @@ class OpenAICompatibleProvider(AIProvider):
 
         return AIChatResult(
             content=content,
-            model=(data.get("model") or settings.ai_chat_model),
+            model=(data.get("model") or model),
             prompt_tokens=(
                 int(prompt_tokens)
                 if isinstance(
@@ -445,13 +451,14 @@ class OpenAICompatibleProvider(AIProvider):
             ]
             | None
         ),
+        model: str,
     ) -> AIChatResult:
 
         payload: dict[
             str,
             Any,
         ] = {
-            "model": (settings.ai_chat_model),
+            "model": model,
             "messages": messages,
             "temperature": (temperature),
         }
@@ -525,13 +532,13 @@ class OpenAICompatibleProvider(AIProvider):
         print(
             "[AI PERF] "
             "provider=openai_compatible "
-            f"model={settings.ai_chat_model} "
+            f"model={model} "
             f"wall_ms={elapsed_ms:.2f}"
         )
 
         return AIChatResult(
             content=content,
-            model=(data.get("model") or settings.ai_chat_model),
+            model=(data.get("model") or model),
             prompt_tokens=(usage.get("prompt_tokens")),
             completion_tokens=(usage.get("completion_tokens")),
         )

@@ -1,0 +1,15 @@
+# The exact chat format used in training. Ollama's own Qwen3 template adds "/no_think" and blank lines.
+FROM ./question-writer.gguf
+TEMPLATE """<|im_start|>system
+{{ .System }}<|im_end|>
+<|im_start|>user
+{{ .Prompt }}<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+"""
+PARAMETER stop <|im_end|>
+PARAMETER num_ctx 2048
+PARAMETER temperature 0

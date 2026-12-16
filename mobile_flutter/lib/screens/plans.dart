@@ -9,6 +9,10 @@ DateTime _date(Object? iso) =>
     DateTime.tryParse('${iso ?? ''}') ?? DateTime.now();
 
 /// Ngày kết thúc của kế hoạch: ngày thi, không có thì ngày bắt đầu.
+String _target(Json p) => p['target_score'] == null
+    ? ''
+    : ', mục tiêu ${'${p['target_score']}'.replaceFirst(RegExp(r'\.0$'), '').replaceFirst('.', ',')}/10';
+
 DateTime _endOf(Json p) => _date(p['exam_date'] ?? p['start_date']);
 
 String _span(int m) => [
@@ -22,7 +26,9 @@ String _cut(String v, int max) {
   return '${(space > max * .6 ? part.substring(0, space) : part).trimRight()}…';
 }
 
-final _sourceLine = RegExp(r'^\s*Tài liệu:\s*(\S.*?)\s*$');
+/// Tên tệp, có thể kèm " · Ưu tiên điểm/100 · lý do" (study_plan_service.py).
+final _sourceLine = RegExp(
+    r'^\s*Tài liệu:\s*(\S.*?)(?:\s+·\s+(Ưu tiên \d+/100 · .*?))?\s*$');
 
 /// Dòng đầu của nhiệm vụ, theo taskSource() trong frontend/src/views.js. STUDY: tên tài liệu
 /// trong mô tả "Tài liệu: tên tệp". REVIEW hoặc mô tả khác dạng: tên môn, không có thì
@@ -32,7 +38,7 @@ String taskSource(Json task, String? subject) {
   final file = task['task_type'] == 'STUDY' ? match?.group(1) : null;
   if (file != null) {
     var name = file
-        .replaceFirst(RegExp(r'\.(pdf|docx|txt|md)$', caseSensitive: false), '')
+        .replaceFirst(RegExp(r'\.(pdf|docx|pptx|txt|md)$', caseSensitive: false), '')
         .replaceAll(RegExp('_+'), ' ');
     if (!RegExp(r'\s').hasMatch(name.trim())) {
       name = name.replaceAll(RegExp('-+'), ' ');
@@ -73,6 +79,11 @@ class _PlansScreenState extends State<PlansScreen> {
     if (ok == true && mounted) setState(() => revision++);
   }
 
+  Future<void> _open(Json plan) async {
+    await open(context, PlanDetail(api: widget.api, plan: plan));
+    if (mounted) setState(() => revision++);
+  }
+
   Future<List<Object?>> _load() async {
     final names = _subjectNames(widget.api);
     return [await widget.api.get('/study-plans'), await names];
@@ -108,8 +119,7 @@ class _PlansScreenState extends State<PlansScreen> {
                           padding: const EdgeInsets.only(bottom: 18),
                           child: Pressable(
                               child: _PlanSheet(p, names as Map<int, String>?,
-                                  onTap: () => open(context,
-                                      PlanDetail(api: widget.api, plan: p))))),
+                                  onTap: () => _open(p)))),
                   ]);
             }),
       ]);
@@ -178,7 +188,7 @@ class _PlanSheet extends StatelessWidget {
                               ]),
                           const SizedBox(height: 14),
                           Text(
-                              '${dateText(plan['start_date'])} đến ${dateText(isoDay(end))}, ${plan['daily_minutes']} phút mỗi ngày',
+                              '${dateText(plan['start_date'])} đến ${dateText(isoDay(end))}, ${plan['daily_minutes']} phút mỗi ngày${_target(plan)}',
                               style: text.bodyMedium),
                           const SizedBox(height: 8),
                           // Số ngày đã trôi qua, không phải số việc đã xong
@@ -237,12 +247,16 @@ class CreatePlan extends StatefulWidget {
 class _CreatePlanState extends State<CreatePlan> {
   final form = GlobalKey<FormState>();
   final title = TextEditingController(),
-      minutes = TextEditingController(text: '60');
+      minutes = TextEditingController(text: '60'),
+      target = TextEditingController();
   final errorKey = GlobalKey();
   late DateTime start = _today(), exam = _today(14);
   int? subjectId;
   bool checked = false;
   String? error;
+
+  static double? _score(String v) =>
+      double.tryParse(v.trim().replaceFirst(',', '.'));
 
   static DateTime _today([int plus = 0]) {
     final now = DateTime.now();
@@ -253,6 +267,7 @@ class _CreatePlanState extends State<CreatePlan> {
   void dispose() {
     title.dispose();
     minutes.dispose();
+    target.dispose();
     super.dispose();
   }
 
@@ -263,7 +278,7 @@ class _CreatePlanState extends State<CreatePlan> {
         helpText: isStart ? 'Ngày bắt đầu' : 'Ngày thi',
         initialDate: isStart ? start : exam,
         // Ngày thi sớm nhất là ngày bắt đầu, đúng điều kiện của máy chủ
-        firstDate: isStart ? _today(-1) : start,
+        firstDate: isStart ? _today() : start,
         lastDate: exam.isAfter(last) ? exam : last);
     if (value == null || !mounted) return;
     setState(() {
@@ -291,6 +306,7 @@ class _CreatePlanState extends State<CreatePlan> {
         'start_date': isoDay(start),
         'exam_date': isoDay(exam),
         'daily_minutes': int.parse(minutes.text.trim()),
+        if (target.text.trim().isNotEmpty) 'target_score': _score(target.text),
         if (subjectId != null) 'subject_id': subjectId,
       });
     } catch (e) {
@@ -370,6 +386,23 @@ class _CreatePlanState extends State<CreatePlan> {
                               ? 'Nhập số phút từ 1 đến 720'
                               : null;
                         }),
+                    const SizedBox(height: 20),
+                    TextFormField(
+                        controller: target,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: const InputDecoration(
+                            labelText: 'Mục tiêu điểm (không bắt buộc)',
+                            helperText:
+                                'Thang 10. Chủ đề còn xa mục tiêu được xếp học trước.',
+                            helperMaxLines: 2),
+                        validator: (v) {
+                          if ((v ?? '').trim().isEmpty) return null;
+                          final n = _score(v!);
+                          return n == null || n < 1 || n > 10
+                              ? 'Nhập điểm từ 1 đến 10'
+                              : null;
+                        }),
                     const SizedBox(height: 24),
                     if (error != null) ...[
                       ErrorNote(error!, key: errorKey),
@@ -431,7 +464,14 @@ class _PlanDetailState extends State<PlanDetail> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-      appBar: AppBar(title: const Text('Kế hoạch học')),
+      appBar: AppBar(title: const Text('Kế hoạch học'), actions: [
+        DeleteButton(
+            api: widget.api,
+            path: '/study-plans/${widget.plan['id']}',
+            noun: 'kế hoạch',
+            effect: 'Mọi nhiệm vụ của kế hoạch cũng bị xóa.',
+            onDone: () => Navigator.pop(context)),
+      ]),
       body: ListView(
           padding: EdgeInsets.fromLTRB(
               20, 4, 20, MediaQuery.paddingOf(context).bottom + 24),
@@ -480,7 +520,7 @@ class _PlanDetailState extends State<PlanDetail> {
             StatusBadge(labelOf(p['status']), tone: statusTone(p['status'])),
             Text('${dateText(start)} đến ${dateText(end)}',
                 style: text.bodyMedium!.copyWith(color: c.inkSoft)),
-            Text('${p['daily_minutes']} phút mỗi ngày',
+            Text('${p['daily_minutes']} phút mỗi ngày${_target(p)}',
                 style: text.bodyMedium!.copyWith(color: c.inkSoft)),
           ]),
       const SizedBox(height: 20),
@@ -618,6 +658,8 @@ class _PlanDetailState extends State<PlanDetail> {
     final text = Theme.of(context).textTheme;
     final status = _status(t), description = '${t['description'] ?? ''}'.trim();
     final minutes = (t['estimated_minutes'] as num?)?.toInt() ?? 0;
+    final line = _sourceLine.firstMatch(description);
+    final note = line == null ? description : line.group(2) ?? '';
     return CheckboxListTile(
         contentPadding: EdgeInsets.zero,
         horizontalTitleGap: 8,
@@ -633,8 +675,8 @@ class _PlanDetailState extends State<PlanDetail> {
           Text(topicTitle(t['title']),
               style: text.titleMedium!
                   .copyWith(color: status == 'COMPLETED' ? soft : ink)),
-          if (description.isNotEmpty && !_sourceLine.hasMatch(description))
-            Text(description, style: text.bodyMedium!.copyWith(color: ink)),
+          if (note.isNotEmpty)
+            Text(note, style: text.bodyMedium!.copyWith(color: ink)),
           Text(_span(minutes), style: text.bodyMedium!.copyWith(color: soft)),
           // Đặt từ bản web; ở đây chỉ đánh dấu xong hoặc chưa như trước
           if (const {'IN_PROGRESS', 'SKIPPED'}.contains(status))

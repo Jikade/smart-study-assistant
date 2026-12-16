@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from ipaddress import ip_address
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlparse
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -45,8 +47,22 @@ class Settings(BaseSettings):
     ai_base_url: str = Field("http://localhost:11434/v1", alias="AI_BASE_URL")
     ai_api_key: str | None = Field(None, alias="AI_API_KEY")
     ai_chat_model: str | None = Field(None, alias="AI_CHAT_MODEL")
+    ai_quiz_model: str | None = Field(None, alias="AI_QUIZ_MODEL")
     ai_embedding_model: str | None = Field(None, alias="AI_EMBEDDING_MODEL")
     ai_timeout_seconds: float = Field(60.0, alias="AI_TIMEOUT_SECONDS")
+
+    @field_validator("ai_base_url")
+    @classmethod
+    def ai_endpoint_must_be_self_hosted(cls, value: str) -> str:
+        """Learner data must never reach a hosted AI API: allow only this machine, LAN or Docker hosts."""
+        host = urlparse(value).hostname or ""
+        try:
+            allowed = ip_address(host).is_private
+        except ValueError:
+            allowed = bool(host) and ("." not in host or host.endswith((".local", ".internal")))
+        if not allowed:
+            raise ValueError("AI_BASE_URL must point to a self-hosted server (localhost, private IP or Docker service)")
+        return value
 
     @property
     def max_upload_bytes(self) -> int:

@@ -2,16 +2,20 @@ from __future__ import annotations
 from sqlalchemy import func, select, text
 
 import pymupdf
+import codecs
 import hashlib
 import mimetypes
 import re
 import shutil
 import uuid
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
 from docx import Document as DocxDocument
+from docx.table import Table
 from fastapi import HTTPException, UploadFile
+from lxml import etree
 from pypdf import PdfReader
 from sqlalchemy import delete, text
 from sqlalchemy.orm import Session
@@ -32,7 +36,7 @@ from app.services.structural_chunker import (
 )
 
 settings = get_settings()
-ALLOWED_EXTENSIONS = {".pdf", ".docx", ".txt", ".md"}
+ALLOWED_EXTENSIONS = {".pdf", ".docx", ".pptx", ".txt", ".md"}
 
 
 def _safe_name(name: str) -> str:
@@ -231,6 +235,60 @@ def save_upload(db: Session, owner_id: int, upload: UploadFile, subject_id: int 
     return doc
 
 
+_DRAWING = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+_SLIDE = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
+_RELATION_ID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+
+
+def _pptx_slides(path: Path) -> list[str]:
+    """Text of each slide in presentation order, tables and grouped shapes included."""
+    # shortcut: no speaker notes and no text inside pictures, add OCR when slides are scans
+    with zipfile.ZipFile(path) as archive:
+
+        def parse(name: str):
+            return etree.fromstring(archive.read(name), etree.XMLParser(resolve_entities=False, no_network=True))
+
+        targets = {r.get("Id"): r.get("Target") for r in parse("ppt/_rels/presentation.xml.rels")}
+        slides = []
+        for slide in parse("ppt/presentation.xml").iter(f"{_SLIDE}sldId"):
+            target = targets[slide.get(_RELATION_ID)]
+            tree = parse(target.lstrip("/") if target.startswith("/") else f"ppt/{target}")
+            slides.append("\n".join(
+                "".join(" " if node.tag == f"{_DRAWING}br" else node.text or ""
+                        for node in paragraph.iter(f"{_DRAWING}t", f"{_DRAWING}br"))
+                for paragraph in tree.iter(f"{_DRAWING}p")
+            ).strip())
+    return slides
+
+
+def _docx_lines(container) -> list[str]:
+    """Paragraphs and tables in reading order, one line per table row."""
+    lines: list[str] = []
+    for block in container.iter_inner_content():
+        if not isinstance(block, Table):
+            lines.append(block.text)
+            continue
+        for row in block.rows:
+            # A merged cell is listed once per column it covers.
+            cells = {id(cell._tc): cell for cell in row.cells}.values()
+            texts = (" ".join(filter(None, (line.strip() for line in _docx_lines(cell)))) for cell in cells)
+            lines.append(" | ".join(filter(None, texts)))
+    return lines
+
+
+def _plain_text(path: Path) -> str:
+    data = path.read_bytes()
+    encoding = "utf-16" if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)) else "utf-8-sig"
+    try:
+        value = data.decode(encoding)
+    except UnicodeDecodeError:
+        value = "\x00"
+    # NUL inside "valid" UTF-8 is UTF-16 without its marker. Dropping bytes would store unreadable text.
+    if "\x00" in value:
+        raise ValueError("Tệp văn bản này không dùng bảng mã UTF-8. Hãy lưu lại tệp với bảng mã UTF-8 rồi tải lên.")
+    return value
+
+
 def extract_text(path: Path, extension: str) -> tuple[str, int | None]:
     ext = extension.lower().lstrip(".")
 
@@ -296,26 +354,20 @@ def extract_text(path: Path, extension: str) -> tuple[str, int | None]:
     # DOCX
     # =========================
     if ext == "docx":
-        doc = DocxDocument(str(path))
+        return "\n".join(_docx_lines(DocxDocument(str(path)))), None
 
-        text_content = "\n".join(
-            paragraph.text
-            for paragraph in doc.paragraphs
-        )
-
-        return text_content, None
+    # =========================
+    # PPTX
+    # =========================
+    if ext == "pptx":
+        slides = _pptx_slides(path)
+        return "\n\n".join(filter(None, slides)), len(slides)
 
     # =========================
     # TXT / Markdown
     # =========================
     if ext in {"txt", "md"}:
-        return (
-            path.read_text(
-                encoding="utf-8",
-                errors="ignore",
-            ),
-            None,
-        )
+        return _plain_text(path), None
 
     raise ValueError(
         f"Unsupported extension: {ext}"
@@ -401,12 +453,18 @@ def _ensure_document_sections(
         ).all()
     )
 
-    if existing:
-        return existing
-
     blocks = split_structural_blocks(
         cleaned_text
     )
+
+    if existing:
+        # Titles saved when only the first line of a wrapped heading was read. Ids and scores stay.
+        for section in existing:
+            for block in blocks:
+                if section.title and (block.heading or "").startswith(f"{section.title} "):
+                    section.title = block.heading[:500]
+                    break
+        return existing
 
     titles: list[str] = []
     seen: set[str] = set()

@@ -3,7 +3,7 @@ from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DbSession
 from app.db.models import Badge, UserBadge, UserGamification, XpTransaction
-from app.services.gamification_service import ensure_gamification
+from app.services.gamification_service import ensure_gamification, live_streak
 
 router = APIRouter(prefix="/gamification", tags=["gamification"])
 
@@ -22,7 +22,7 @@ def my_gamification(db: DbSession, user: CurrentUser):
     return {
         "xp_total": int(gam.xp_total),
         "level_no": gam.level_no,
-        "current_streak": gam.current_streak,
+        "current_streak": live_streak(gam),
         "longest_streak": gam.longest_streak,
         "last_study_date": gam.last_study_date,
         "badges": [dict(r) for r in earned],

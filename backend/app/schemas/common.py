@@ -11,6 +11,12 @@ class ORMModel(BaseModel):
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
 
+class InputModel(BaseModel):
+    """What a learner types: spaces around a text do not count, so a blank one fails min_length."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
 T = TypeVar("T")
 
 

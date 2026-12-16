@@ -36,7 +36,7 @@ final List<(RegExp, String)> _docErrors = [
   ),
   (
     RegExp('unsupported (file type|extension)', caseSensitive: false),
-    'Chỉ nhận tệp PDF, DOCX, TXT hoặc MD.'
+    'Chỉ nhận tệp PDF, DOCX, PPTX, TXT hoặc MD.'
   ),
   (
     RegExp(r'exceeds (\d+) ?MB', caseSensitive: false),
@@ -244,7 +244,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Future<void> upload() async {
     final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['pdf', 'docx', 'txt', 'md'],
+        allowedExtensions: ['pdf', 'docx', 'pptx', 'txt', 'md'],
         withData: kIsWeb);
     if (result == null) return;
     final file = result.files.single;
@@ -280,7 +280,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       ActionButton(
           label: 'Tải tài liệu lên', action: upload, errorText: docErrorText),
       const SizedBox(height: 8),
-      Text('Nhận tệp PDF, Word (DOCX), TXT hoặc Markdown.',
+      Text('Nhận tệp PDF, Word (DOCX), PowerPoint (PPTX), TXT hoặc Markdown.',
           textAlign: TextAlign.center,
           style: text.bodyMedium!.copyWith(color: c.inkSoft)),
       const SizedBox(height: 20),
@@ -300,7 +300,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               return const EmptyState(
                   title: 'Chưa có tài liệu nào',
                   message:
-                      'Tải lên một tệp PDF, DOCX hoặc TXT để tạo quiz, flashcard và hỏi AI.',
+                      'Tải lên một tệp PDF, DOCX, PPTX hoặc TXT để tạo quiz, flashcard và hỏi AI.',
                   icon: Icons.description_outlined);
             }
             final list = all

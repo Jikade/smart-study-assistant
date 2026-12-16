@@ -21,7 +21,7 @@ from app.db.models import (
 )
 from app.schemas.flashcards import DeckCreate, DeckGenerateRequest, FlashcardCreate
 from app.services.ai_provider import AIProviderError, get_ai_provider
-from app.services.gamification_service import add_xp, evaluate_badges, get_or_create_daily_stat
+from app.services.gamification_service import add_xp, evaluate_badges, get_or_create_daily_stat, lock_user, start_of_today
 from app.services.source_access import validate_owned_subject_id
 from app.services.source_access import (
     validate_owned_active_chunk_ids,
@@ -486,7 +486,12 @@ def generate_deck(
     )
 
 
+# A card known well still comes back once a year.
+MAX_INTERVAL_DAYS = 365
+
+
 def review_flashcard(db: Session, user_id: int, flashcard: Flashcard, rating: int, response_time_ms: int | None = None) -> FlashcardProgress:
+    lock_user(db, user_id)
     progress = db.get(FlashcardProgress, (user_id, flashcard.id))
     if progress is None:
         progress = FlashcardProgress(user_id=user_id, flashcard_id=flashcard.id)
@@ -521,6 +526,7 @@ def review_flashcard(db: Session, user_id: int, flashcard: Flashcard, rating: in
         interval = 4 if repetitions == 1 else max(2, round(max(1, prev_interval) * ease * 1.3))
         ease = min(3.50, ease + 0.15)
 
+    interval = min(interval, MAX_INTERVAL_DAYS)
     now = datetime.now(timezone.utc)
     progress.repetitions = repetitions
     progress.interval_days = interval
@@ -530,6 +536,12 @@ def review_flashcard(db: Session, user_id: int, flashcard: Flashcard, rating: in
     progress.last_reviewed_at = now
     progress.next_review_at = now + timedelta(days=interval)
 
+    # XP once a day per card, so repeating one card is practice and not a way to collect points.
+    reviewed_today = db.scalar(select(FlashcardReview.id).where(
+        FlashcardReview.user_id == user_id,
+        FlashcardReview.flashcard_id == flashcard.id,
+        FlashcardReview.reviewed_at >= start_of_today(),
+    ).limit(1))
     db.add(FlashcardReview(
         user_id=user_id,
         flashcard_id=flashcard.id,
@@ -548,7 +560,7 @@ def review_flashcard(db: Session, user_id: int, flashcard: Flashcard, rating: in
         int(stat.flashcards_reviewed or 0)
         + 1
     )
-    add_xp(db, user_id, 2, "FLASHCARD_REVIEW", flashcard.id, "Reviewed flashcard")
+    add_xp(db, user_id, 0 if reviewed_today else 2, "FLASHCARD_REVIEW", flashcard.id, "Reviewed flashcard")
     db.flush()
     evaluate_badges(db, user_id)
     db.commit()

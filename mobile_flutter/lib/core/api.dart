@@ -139,6 +139,11 @@ class Api extends ChangeNotifier {
     }
   }
 
+  Future<void> deleteAccount(String password) async {
+    await delete('/users/me', {'password': password});
+    await _clear();
+  }
+
   Future<void> _renew() async {
     try {
       final pair = await request('POST', '/auth/refresh',
@@ -155,7 +160,8 @@ class Api extends ChangeNotifier {
       request('POST', path, body: body);
   Future<dynamic> patch(String path, Json body) =>
       request('PATCH', path, body: body);
-  Future<dynamic> delete(String path) => request('DELETE', path);
+  Future<dynamic> delete(String path, [Json? body]) =>
+      request('DELETE', path, body: body);
 
   Future<dynamic> request(String method, String path,
       {Json? body, bool retry = true}) async {

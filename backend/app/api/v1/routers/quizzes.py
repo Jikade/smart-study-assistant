@@ -19,6 +19,7 @@ from app.db.models import (
     QuizAttempt,
     UserAnswer,
 )
+from app.schemas.common import MessageResponse
 from app.schemas.quizzes import (
     AttemptOut,
     AttemptSubmit,
@@ -834,3 +835,13 @@ def attempt_result(
         **summary,
         "answers": details,
     }
+
+
+@router.delete("/{quiz_id}", response_model=MessageResponse)
+def delete_quiz(quiz_id: int, db: DbSession, user: CurrentUser):
+    quiz = get_visible_quiz(db, user.id, quiz_id)
+    if quiz.owner_id != user.id:
+        raise HTTPException(404, "Quiz not found")
+    db.delete(quiz)
+    db.commit()
+    return MessageResponse(message="Quiz deleted")

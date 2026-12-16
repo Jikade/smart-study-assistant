@@ -3152,3 +3152,77 @@ CREATE INDEX IF NOT EXISTS ix_document_chunks_active_document
 ON public.document_chunks
 USING btree (document_id, is_active, chunk_index);
 
+
+-- AI model registry (alembic 0005_ai_model_registry, 0006_ai_model_kind).
+CREATE TABLE IF NOT EXISTS public.ai_dataset_versions (
+    id bigserial PRIMARY KEY,
+    name varchar(200) NOT NULL,
+    source_url text NOT NULL,
+    license varchar(100) NOT NULL,
+    checksum varchar(200) NOT NULL UNIQUE,
+    stats jsonb NOT NULL DEFAULT '{}'::jsonb,
+    created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS public.ai_model_versions (
+    id bigserial PRIMARY KEY,
+    dataset_version_id bigint NOT NULL REFERENCES public.ai_dataset_versions(id),
+    name varchar(200) NOT NULL,
+    algorithm varchar(100) NOT NULL,
+    file_sha256 char(64) NOT NULL UNIQUE,
+    file_path text NOT NULL,
+    config jsonb NOT NULL DEFAULT '{}'::jsonb,
+    is_active boolean NOT NULL DEFAULT FALSE,
+    installed_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    kind character varying(50) DEFAULT 'knowledge_tracing' NOT NULL,
+    metrics jsonb DEFAULT '{}'::jsonb NOT NULL
+);
+
+-- At most one model of each kind is served at a time.
+CREATE UNIQUE INDEX IF NOT EXISTS ux_ai_model_versions_active
+ON public.ai_model_versions (kind) WHERE is_active;
+
+CREATE TABLE IF NOT EXISTS public.ai_model_evaluations (
+    id bigserial PRIMARY KEY,
+    model_version_id bigint NOT NULL REFERENCES public.ai_model_versions(id) ON DELETE CASCADE,
+    split varchar(20) NOT NULL,
+    subset varchar(20) NOT NULL,
+    compared_model varchar(100) NOT NULL,
+    seed integer,
+    auc numeric(8,6) NOT NULL,
+    accuracy numeric(8,6) NOT NULL,
+    f1 numeric(8,6) NOT NULL,
+    log_loss numeric(10,6) NOT NULL,
+    ece numeric(8,6) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS ix_ai_model_evaluations_model
+ON public.ai_model_evaluations (model_version_id);
+
+CREATE TABLE IF NOT EXISTS public.ai_training_epochs (
+    model_version_id bigint NOT NULL REFERENCES public.ai_model_versions(id) ON DELETE CASCADE,
+    seed integer NOT NULL,
+    epoch integer NOT NULL,
+    train_log_loss numeric(10,6) NOT NULL,
+    val_log_loss numeric(10,6) NOT NULL,
+    val_auc numeric(8,6) NOT NULL,
+    PRIMARY KEY (model_version_id, seed, epoch)
+);
+
+ALTER TABLE public.study_plans
+    ADD COLUMN IF NOT EXISTS target_score numeric(3,1) CHECK (target_score BETWEEN 1 AND 10);
+
+CREATE TABLE IF NOT EXISTS public.content_reports (
+    id bigserial PRIMARY KEY,
+    user_id bigint NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+    content_type varchar(20) NOT NULL CHECK (content_type IN ('QUESTION', 'MESSAGE', 'FLASHCARD')),
+    content_id bigint NOT NULL,
+    content text NOT NULL,
+    reason text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_content_reports_user_content UNIQUE (user_id, content_type, content_id)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_notifications_daily_reminder
+ON public.notifications (user_id, (payload ->> 'date')) WHERE notification_type = 'DAILY_REMINDER';

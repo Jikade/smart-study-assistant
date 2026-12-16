@@ -5,17 +5,17 @@ from decimal import Decimal
 
 from pydantic import BaseModel, Field
 
-from app.schemas.common import ORMModel
+from app.schemas.common import InputModel, ORMModel
 
 
-class FlashcardCreate(BaseModel):
+class FlashcardCreate(InputModel):
     front_text: str = Field(min_length=1)
     back_text: str = Field(min_length=1)
     hint: str | None = None
     source_chunk_id: int | None = None
 
 
-class DeckCreate(BaseModel):
+class DeckCreate(InputModel):
     subject_id: int | None = None
     title: str = Field(min_length=1, max_length=300)
     description: str | None = None
@@ -24,7 +24,7 @@ class DeckCreate(BaseModel):
     cards: list[FlashcardCreate] = []
 
 
-class DeckGenerateRequest(BaseModel):
+class DeckGenerateRequest(InputModel):
     subject_id: int | None = None
     title: str = Field(min_length=1, max_length=300)
     document_ids: list[int] = []

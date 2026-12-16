@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DbSession
 from app.db.models import Flashcard, FlashcardDeck, FlashcardProgress
+from app.schemas.common import MessageResponse
 from app.schemas.flashcards import DeckCreate, DeckGenerateRequest, DeckOut, FlashcardOut, ProgressOut, ReviewRequest
 from app.services.flashcard_service import create_deck, generate_deck, review_flashcard
 
@@ -64,3 +65,13 @@ def review(flashcard_id: int, payload: ReviewRequest, db: DbSession, user: Curre
         raise HTTPException(404, "Flashcard not found")
     deck = visible_deck(db, user.id, card.deck_id)
     return review_flashcard(db, user.id, card, payload.rating, payload.response_time_ms)
+
+
+@router.delete("/decks/{deck_id}", response_model=MessageResponse)
+def delete_deck(deck_id: int, db: DbSession, user: CurrentUser):
+    deck = visible_deck(db, user.id, deck_id)
+    if deck.owner_id != user.id:
+        raise HTTPException(404, "Flashcard deck not found")
+    db.delete(deck)
+    db.commit()
+    return MessageResponse(message="Flashcard deck deleted")

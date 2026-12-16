@@ -16,8 +16,10 @@ from app.db.models import (
     Quiz,
     User,
 )
+from app.schemas.common import MessageResponse
 from app.schemas.community import CommunityPostCreate, CommunityPostOut
 from app.core.security import decode_access_token
+from app.services.gamification_service import lock_user
 
 router = APIRouter(prefix="/community", tags=["community"])
 
@@ -130,6 +132,8 @@ def publish(
         quiz = db.get(Quiz, payload.quiz_id)
         if not quiz or quiz.owner_id != user.id:
             raise HTTPException(404, "Quiz not found")
+        if not quiz.question_count:
+            raise HTTPException(400, "The quiz has no questions")
         quiz.visibility = "PUBLIC"; quiz.status = "PUBLISHED"
     else:
         deck = db.get(FlashcardDeck, payload.flashcard_deck_id)
@@ -164,6 +168,7 @@ def like(post_id: int, db: DbSession, user: CurrentUser):
     if not db.get(CommunityPost, post_id):
         raise HTTPException(404, "Post not found")
 
+    lock_user(db, user.id)
     row = db.get(CommunityReaction, (post_id, user.id))
 
     if row:
@@ -197,6 +202,7 @@ def save(post_id: int, db: DbSession, user: CurrentUser):
     if not db.get(CommunityPost, post_id):
         raise HTTPException(404, "Post not found")
 
+    lock_user(db, user.id)
     row = db.get(CommunitySave, (post_id, user.id))
 
     if row:
@@ -232,7 +238,7 @@ def fork(post_id: int, db: DbSession, user: CurrentUser):
         raise HTTPException(404, "Post not found")
     if post.quiz_id:
         src = db.get(Quiz, post.quiz_id)
-        new = Quiz(owner_id=user.id, subject_id=None, source_quiz_id=src.id, title=f"{src.title} (fork)", description=src.description, generation_mode="FORKED", difficulty=src.difficulty, duration_minutes=src.duration_minutes, status="DRAFT", visibility="PRIVATE")
+        new = Quiz(owner_id=user.id, subject_id=None, source_quiz_id=src.id, title=f"{src.title} (fork)", description=src.description, generation_mode="FORKED", difficulty=src.difficulty, question_count=src.question_count, duration_minutes=src.duration_minutes, status="DRAFT", visibility="PRIVATE")
         db.add(new); db.flush()
         for q in db.scalars(select(Question).where(Question.quiz_id == src.id).order_by(Question.question_order)).all():
             nq = Question(quiz_id=new.id, # A community fork copies the public quiz content, not the source-document ownership link.
@@ -248,3 +254,16 @@ def fork(post_id: int, db: DbSession, user: CurrentUser):
         db.add(Flashcard(deck_id=new.id, # A community fork copies the public card content, not the source-document ownership link.
             source_chunk_id=None, front_text=c.front_text, back_text=c.back_text, hint=c.hint, card_order=c.card_order))
     db.commit(); return {"resource_type": "FLASHCARD_DECK", "resource_id": new.id}
+
+
+@router.delete("/posts/{post_id}", response_model=MessageResponse)
+def unpublish(post_id: int, db: DbSession, user: CurrentUser):
+    post = db.get(CommunityPost, post_id)
+    if post is None or post.owner_id != user.id:
+        raise HTTPException(404, "Post not found")
+    resource = db.get(Quiz, post.quiz_id) if post.quiz_id else db.get(FlashcardDeck, post.flashcard_deck_id)
+    # Sharing made it public, so others must also lose access through its id.
+    resource.visibility = "PRIVATE"
+    db.delete(post)
+    db.commit()
+    return MessageResponse(message="Post removed")

@@ -12,6 +12,9 @@ from datetime import (
     timedelta,
 )
 
+from app.db.models import UserSubjectProgress
+from app.services.kt_service import predict_sections
+
 
 # =========================================================
 # MASTERY RULES
@@ -92,6 +95,10 @@ def get_subject_topic_mastery(
                 ds.id AS section_id,
                 ds.title AS section_title,
                 ds.section_order,
+                EXISTS (
+                    SELECT 1 FROM document_chunks dc
+                    WHERE dc.section_id = ds.id AND dc.is_active
+                ) AS has_content,
 
                 COALESCE(
                     tm.attempts,
@@ -144,6 +151,12 @@ def get_subject_topic_mastery(
     # 3. BUILD TOPIC LIST
     # =====================================================
 
+    predictions = predict_sections(
+        db,
+        user_id=user_id,
+        subject_id=subject_id,
+    )
+
     topics: list[dict] = []
 
     weak_topics = 0
@@ -194,6 +207,9 @@ def get_subject_topic_mastery(
                 "title":
                     row["section_title"],
 
+                "has_content":
+                    row["has_content"],
+
                 "attempts":
                     attempts,
 
@@ -216,6 +232,13 @@ def get_subject_topic_mastery(
                     row[
                         "last_practiced_at"
                     ],
+
+                "kt_probability": None,
+                "kt_confidence": None,
+                **predictions.get(
+                    int(row["section_id"]),
+                    {},
+                ),
             }
         )
 
@@ -223,7 +246,12 @@ def get_subject_topic_mastery(
     # 4. RESPONSE
     # =====================================================
 
+    progress = db.get(UserSubjectProgress, (user_id, subject_id))
+
     return {
+        "quizzes_completed": int(progress.quizzes_completed or 0) if progress else 0,
+        "average_score": float(progress.average_score) if progress and progress.average_score is not None else None,
+
         "subject_id":
             int(subject["id"]),
 
@@ -528,6 +556,12 @@ def get_practice_recommendations(
                 topic.get(
                     "last_practiced_at"
                 ),
+
+            "kt_probability":
+                topic["kt_probability"],
+
+            "kt_confidence":
+                topic["kt_confidence"],
 
             "reason":
                 _practice_recommendation_reason(

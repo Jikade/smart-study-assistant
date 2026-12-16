@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import re
 import time
+import unicodedata
+from collections import Counter
 from dataclasses import dataclass
 
 from sqlalchemy import text
@@ -9,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.db.models import Conversation, ConversationDocument, Message, MessageCitation
 from app.services.ai_provider import AIProviderError, get_ai_provider
+from app.services.quiz_domain import _fold
 
 settings = get_settings()
 
@@ -35,7 +39,8 @@ def _vector_available(db: Session) -> bool:
         return False
 
 
-def retrieve_chunks(db: Session, conversation: Conversation, query: str, top_k: int) -> list[RetrievedChunk]:
+def _scope(db: Session, conversation: Conversation) -> tuple[list[str], dict]:
+    """SQL conditions and parameters for the documents this conversation may read."""
     document_ids = list(
         db.scalars(
             __import__("sqlalchemy").select(ConversationDocument.document_id).where(
@@ -44,8 +49,6 @@ def retrieve_chunks(db: Session, conversation: Conversation, query: str, top_k: 
         ).all()
     )
     params: dict = {
-        "query": query,
-        "limit": top_k,
         "owner_id": conversation.user_id,
     }
     filters = [
@@ -58,6 +61,56 @@ def retrieve_chunks(db: Session, conversation: Conversation, query: str, top_k: 
     elif conversation.subject_id:
         filters.append("d.subject_id = :subject_id")
         params["subject_id"] = conversation.subject_id
+    return filters, params
+
+
+def _has_accents(value: str) -> bool:
+    return _fold(value) != unicodedata.normalize("NFC", value).casefold().strip()
+
+
+def _pairs(folded: str) -> set[tuple[str, str]]:
+    words = re.findall(r"\w+", folded)
+    return set(zip(words, words[1:]))
+
+
+def rank_without_accents(question: str, chunks: list[tuple[int, int, str]], top_k: int) -> list[RetrievedChunk]:
+    """Vietnamese chunks sharing word pairs with a question typed without accents, rarest pairs first."""
+    asked = _pairs(_fold(question))
+    shared = {}
+    for chunk_id, document_id, content in chunks:
+        folded = _fold(content)
+        # A text without accents is not Vietnamese: the embedding already handles it.
+        if _has_accents(content) and (common := asked & _pairs(folded)):
+            shared[chunk_id] = (document_id, content, common)
+    seen = Counter(pair for _, _, common in shared.values() for pair in common)
+    ranked = sorted(shared.items(), key=lambda item: (-sum(1 / seen[p] for p in item[1][2]), item[0]))
+    return [
+        RetrievedChunk(chunk_id, document_id, content, len(common) / len(asked))
+        for chunk_id, (document_id, content, common) in ranked[:top_k]
+    ]
+
+
+def retrieve_chunks(db: Session, conversation: Conversation, query: str, top_k: int) -> list[RetrievedChunk]:
+    found = _retrieve(db, conversation, query, top_k)
+    if _has_accents(query):
+        return found
+    # The embedding model misreads Vietnamese without accents, so exact word pairs go first.
+    # shortcut: compares every chunk in scope, use an unaccented index when a learner has thousands
+    filters, params = _scope(db, conversation)
+    rows = db.execute(text(f"""
+        SELECT dc.id, dc.document_id, dc.content
+        FROM document_chunks dc
+        JOIN documents d ON d.id = dc.document_id
+        WHERE dc.is_active = TRUE AND {' AND '.join(filters)}
+    """), params).all()
+    exact = rank_without_accents(query, [tuple(row) for row in rows], top_k)
+    taken = {chunk.id for chunk in exact}
+    return (exact + [chunk for chunk in found if chunk.id not in taken])[:top_k]
+
+
+def _retrieve(db: Session, conversation: Conversation, query: str, top_k: int) -> list[RetrievedChunk]:
+    filters, params = _scope(db, conversation)
+    params |= {"query": query, "limit": top_k}
 
     provider = get_ai_provider()
     if provider.can_embed and _vector_available(db):
@@ -166,6 +219,56 @@ def retrieve_chunks(db: Session, conversation: Conversation, query: str, top_k: 
     return [RetrievedChunk(int(r["id"]), int(r["document_id"]), r["content"], float(r["score"] or 0)) for r in rows]
 
 
+NOT_ENOUGH = "Tài liệu không có đủ thông tin để trả lời câu hỏi này."
+_TRIMMED = "(Đã lược bỏ ý không tìm thấy trong tài liệu.)"
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+_LIST_MARK = re.compile(r"\s*(?:\d+[.)]|[-*•#]+)\s+")
+
+
+def _numbers(value: str) -> set[str]:
+    return {re.sub(r"[.,]", "", n).lstrip("0") for n in _NUMBER.findall(value)}
+
+
+def keep_grounded(answer: str, source: str) -> str:
+    """Drop the sentences that bring a number or a name the source does not have.
+
+    shortcut: a wrong link between two things that are both in the source still passes,
+    add an entailment model when that has to be caught.
+    """
+    answer, source = (unicodedata.normalize("NFC", v) for v in (answer, source))
+    answer = re.sub(r"\s*\[SOURCE \d+\]", "", answer, flags=re.IGNORECASE)
+    numbers = _numbers(source)
+    words = {w.casefold() for w in re.findall(r"\w+", source)}
+    # An answer in another language than the documents translates the names.
+    check_names = bool(re.search(r"[ăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]", answer, re.IGNORECASE))
+
+    def grounded(sentence: str) -> bool:
+        # One digit is mostly counting ("có 3 nguyên nhân"), not a fact to look up.
+        if any(len(n) > 1 and n not in numbers for n in _numbers(sentence)):
+            return False
+        plain = re.sub(r"[*_`]", "", sentence)
+        return not check_names or all(
+            w.group().casefold() in words
+            for w in re.finditer(r"\w+", plain)
+            # A capital right after a break starts a clause and is not a sign of a name.
+            if w.group()[0].isupper() and plain[:w.start()].rstrip()[-1:] not in ("", ":", ".", "?", "!", "-", "–", "•")
+        )
+
+    lines, dropped = [], False
+    for line in answer.splitlines():
+        mark = _LIST_MARK.match(line)
+        prefix = mark.group() if mark else ""
+        sentences = [s for s in re.split(r"(?<=[.!?])\s+", line[len(prefix):]) if s.strip()]
+        kept = [s for s in sentences if grounded(s)]
+        dropped = dropped or len(kept) < len(sentences)
+        if kept or not sentences:
+            lines.append(prefix + " ".join(kept))
+    result = "\n".join(lines).strip()
+    if not dropped:
+        return result
+    return f"{result}\n\n{_TRIMMED}" if result else NOT_ENOUGH
+
+
 def answer_question(db: Session, conversation: Conversation, question: str, input_mode: str = "TEXT", top_k: int | None = None):
     started = time.perf_counter()
     user_message = Message(
@@ -193,9 +296,12 @@ def answer_question(db: Session, conversation: Conversation, question: str, inpu
                         "You are Smart Study Assistant. "
                         "Answer ONLY from the supplied CONTEXT. "
                         "Do not use outside knowledge. "
+                        "Never add a date, number, name, cause or ending "
+                        "that is not written in the CONTEXT. "
                         "If the context is insufficient, "
                         "clearly say that the uploaded documents "
                         "do not contain enough information. "
+                        "Call the CONTEXT 'the documents' ('tài liệu' in Vietnamese). "
                         "Always answer in the same language "
                         "as the user's question."
                     ),
@@ -208,11 +314,13 @@ def answer_question(db: Session, conversation: Conversation, question: str, inpu
                     ),
                 },
             ],
-            temperature=0.1,
+            temperature=0,
             max_tokens=400,
             reasoning_effort="none",
         )
-        answer = result.content.strip()
+        answer = keep_grounded(result.content, f"{context}\n{question}")
+        if answer == NOT_ENOUGH:
+            chunks = []
         model_name = result.model
         prompt_tokens = result.prompt_tokens
         completion_tokens = result.completion_tokens

@@ -23,10 +23,20 @@ function loadJson(key, fallback) {
   }
 }
 
+// Tab khác của cùng trình duyệt có thể vừa đổi phiên
+export const storedAuth = () => loadJson(TOKEN_KEY, null);
+
 export function saveAuth(auth) {
   state.auth = auth;
   if (auth) localStorage.setItem(TOKEN_KEY, JSON.stringify(auth));
   else localStorage.removeItem(TOKEN_KEY);
+}
+
+// Chỉ đổi hồ sơ, không ghi đè token mới hơn mà tab khác vừa lưu
+export function saveUser(user) {
+  const stored = storedAuth();
+  if (stored?.user?.id === user.id) saveAuth({ ...stored, user });
+  else state.auth = { ...state.auth, user };
 }
 
 export function saveUi(patch) {

@@ -1,0 +1,24 @@
+{
+  "mlqa_total": 6006,
+  "mlqa_history": 844,
+  "seed": 42,
+  "questions": {
+    "train": 591,
+    "val": 118,
+    "test_xquad": 179,
+    "test_vietnam": 136
+  },
+  "prompts": {
+    "train": 788,
+    "val": 158,
+    "test_xquad": 60,
+    "test_vietnam": 46
+  },
+  "articles": {
+    "train": 339,
+    "val": 56
+  },
+  "mlqa_sha256": "246e8089933d13007fe80684d5c5c0713d6834cf8b3b4a0ec7c66f0a0d2baac8",
+  "xquad_sha256": "52442ff8696ea0efa6595c67f2cdbd1a366e12cdb0dcaabbe0855bc4b5724ced",
+  "vietnam_history_sha256": "2d36e1e3ddf3dab1eb90824bb9509ddd29bfd07b17400814067782a88c8536e7"
+}

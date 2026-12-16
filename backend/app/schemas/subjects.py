@@ -2,18 +2,18 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
-from app.schemas.common import ORMModel
+from app.schemas.common import InputModel, ORMModel
 
 
-class SubjectCreate(BaseModel):
+class SubjectCreate(InputModel):
     name: str = Field(min_length=1, max_length=150)
     description: str | None = None
     color_hex: str | None = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")
 
 
-class SubjectUpdate(BaseModel):
+class SubjectUpdate(InputModel):
     name: str | None = Field(default=None, min_length=1, max_length=150)
     description: str | None = None
     color_hex: str | None = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")

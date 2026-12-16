@@ -385,6 +385,9 @@ def infer_knowledge_profile(
         return KnowledgeProfile(domain, DATE, 0.98, "date/year")
     if _looks_like_numeric(answer):
         return KnowledgeProfile(domain, NUMERIC, 0.94, "numeric value")
+    if option_shape(answer) == SHAPE_PERSON:
+        return KnowledgeProfile(domain, PERSON, 0.95, "person name")
+
     if _looks_like_math_formula(answer):
         return KnowledgeProfile(domain, FORMULA, 0.97, "formula syntax")
 
@@ -486,6 +489,10 @@ def domain_candidate_score(
         DATE, NUMERIC, FORMULA, CHEMICAL_FORMULA, CHEMICAL_EQUATION
     }:
         return score + 45.0
+
+    # A proper name stands out among ordinary words, and the other way round.
+    if any(w[0].isupper() for w in correct_text.split()[1:]) == any(w[0].isupper() for w in candidate_text.split()[1:]):
+        score += 60.0
 
     left = _semantic_tokens(correct_text)
     right = _semantic_tokens(candidate_text)
@@ -690,6 +697,233 @@ def structured_distractor_variants(
             deduped.append(candidate)
 
     return deduped
+
+
+# Option shapes: what an option IS, read from its own words and never from the text around it.
+SHAPE_DATE = "DATE"
+SHAPE_DAY = "DAY"
+SHAPE_PERSON = "PERSON"
+SHAPE_NUMBER = "NUMBER"
+SHAPE_CLAUSE = "CLAUSE"
+SHAPE_NOUN = "NOUN"
+
+_UPPER = "A-ZÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴĐ"
+_SURNAMES = (
+    "Nguyễn|Trần|Lê|Lý|Ngô|Đinh|Mạc|Phan|Phùng|Mai|Triệu|Hồ|Trịnh|Võ|Vũ|Đặng|Bùi|Đỗ|"
+    "Dương|Hoàng|Huỳnh|Phạm|Cao|Đoàn|Tôn|Khúc|Lương|Tạ|Hà|Đào|Trương"
+)
+# shortcut: Vietnamese names with a known surname only; use a name recogniser if other names are needed.
+_PERSON_NAME = re.compile(
+    rf"(?<!\w)(?:Hai Bà Trưng|Trưng Trắc|Trưng Nhị|Bà Triệu|(?:{_SURNAMES})(?: (?!Khởi|Chống|Được|Đánh|Lãnh|Lên|Là )[{_UPPER}][^\W\d_]+){{1,3}})(?!\w)"
+)
+_TITLES = {"Vua", "Ông", "Bà", "Tướng", "Chúa", "Thái", "Quân", "Đại", "Anh", "Chị", "Cụ", "Hoàng", "Năm"}
+_NAMED_AFTER = re.compile(
+    r"(?:nhà|triều|thời|thành phố|tỉnh|đường|phố|sông|núi|chúa|quận|huyện|phủ|xã|họ|đại học|trường)\s+$",
+    re.IGNORECASE,
+)
+_NOT_PEOPLE = ("Hoàng Việt", "Hoàng Sa", "Hoàng Thành", "Hoàng Đế", "Hoàng Liên", "Cao Nguyên", "Cao Đài", "Hà Đông",
+               "Hà Bắc", "Hà Tây", "Hà Nội", "Hà Tĩnh", "Hà Nam", "Hà Giang", "Hà Tiên", "Cao Bằng", "Hồ Tây", "Lê Sơ", "Lý Sơn")
+
+_ADVERBIAL = re.compile(
+    r"(?:theo|về|trong|ngoài|với|từ(?! (?:trường|thông|tính|vựng|điển|ngữ|loại|vi|cảm)\b)|dưới|sau|trước|tại|"
+    r"vào|trên|nhờ|qua|khi|nếu|tuy|do|vì|bởi|nhằm|để|ở|như|cùng với|kể từ|cho đến|đến|đầu tiên là|đặc biệt)\s",
+    re.IGNORECASE,
+)
+_CLAUSE_START = re.compile(
+    r"(?:là|được|bị|có|đã|đang|sẽ|không|lập|thiết lập|thành lập|công nhận|mở|xây|đánh|chống|bãi bỏ|dẹp|"
+    r"ban hành|phát triển|kết thúc|chấm dứt|tạo|làm|thống nhất|đặt|gây|giúp|trở|củng cố|buộc|đưa|lãnh đạo|"
+    r"xác lập|khai phá|định hình|thực hiện|chia cắt|đập tan|biến|dẫn|tăng|giảm|đảm bảo|bảo vệ|sử dụng|"
+    r"cung cấp|lên ngôi|xưng|phế truất|phất cờ|kéo dài|chiếm|giành|thi hành|đổi|nổ súng|tiến hành|ký)\s",
+    re.IGNORECASE,
+)
+_CLAUSE_INSIDE = re.compile(r"\s(?:là|được|bị|đã|đang|sẽ|không|có thể|phải|nên)\s", re.IGNORECASE)
+
+
+def person_names(text: str) -> list[str]:
+    """Vietnamese personal names in text, without dynasties, streets and cities named after people."""
+    value = unicodedata.normalize("NFC", str(text or ""))
+    names: list[str] = []
+    for match in _PERSON_NAME.finditer(value):
+        name = match.group(0)
+        if name.startswith(_NOT_PEOPLE) or _NAMED_AFTER.search(value[: match.start()]):
+            continue
+        # "Bình Ngô Đại Cáo": a capitalised word just before means a longer proper name.
+        before = re.search(rf"([{_UPPER}][^\W\d_]*) $", value[: match.start()])
+        if before and before.group(1) not in _TITLES:
+            continue
+        if name not in names:
+            names.append(name)
+    return names
+
+
+def non_answer_issue(text: str) -> str | None:
+    """Text that can be neither a correct answer nor a distractor."""
+    value = unicodedata.normalize("NFC", str(text or "")).strip()
+    if re.search(r"\b(?:trang|page)\s+\d+\s*/\s*\d+", value, re.IGNORECASE):
+        return "page header/footer"
+    words = re.findall(r"[^\W\d_]+", value)
+    if len(words) >= 3 and value == value.upper():
+        return "all-capitals heading"
+    if re.search(r"\s(?:và|cũng|hoặc|của|mà)$", value, re.IGNORECASE):
+        return "unfinished phrase"
+    if re.search(r":\s", value):
+        return "label together with its definition"
+    if _ADVERBIAL.match(value) or re.fullmatch(
+        r"(?:đây|đó|họ|nó|chúng|ông|bà|anh|cô|đầu tiên|cuối cùng|tiếp theo|tuy nhiên|ngoài ra|đặc biệt|hơn nữa|.*\bsau đó)", value, re.IGNORECASE
+    ):
+        return "adverbial phrase, not a standalone answer"
+    return None
+
+
+def option_shape(text: str) -> str:
+    value = unicodedata.normalize("NFC", str(text or "")).strip()
+    if re.fullmatch(r"\d{1,2}[/-]\d{1,2}[/-]\d{2,4}", value):
+        return SHAPE_DAY
+    if _looks_like_year(value) or re.fullmatch(r"(?:năm\s+)?\d{3,4}", value, re.IGNORECASE):
+        return SHAPE_DATE
+    # "Quang Trung - Nguyễn Huệ": one person under two names.
+    if _PERSON_NAME.fullmatch(value.split(" - ")[-1]) and not value.startswith(_NOT_PEOPLE):
+        return SHAPE_PERSON
+    if value[:1].isdigit():
+        return SHAPE_NUMBER
+    if _CLAUSE_START.match(value) or _CLAUSE_INSIDE.search(value):
+        return SHAPE_CLAUSE
+    return SHAPE_NOUN
+
+
+# shortcut: Vietnamese history and geography names only; add a kind here when another subject mixes kinds.
+_PROPER = rf"(?: (?:[{_UPPER}][^\W_]+|\d+|-))+"
+_NAME_KINDS = {
+    "STATE": re.compile(
+        rf"(?<!\w)(?:Văn Lang|Âu Lạc|Nam Việt|Vạn Xuân|Đại Cồ Việt|Đại Việt|Đại Ngu|Đại Nam|Việt Nam Dân chủ Cộng hòa|"
+        rf"Cộng hòa (?:Xã|xã) hội (?:Chủ|chủ) nghĩa Việt Nam|Việt Nam Cộng hòa|Việt Nam)(?!\w| [{_UPPER}])"
+    ),
+    "EVENT": re.compile(
+        r"(?<!\w)(?:[Ll]oạn|[Tt]rận|[Cc]hiến dịch|[Cc]hiến thắng|[Cc]hiến tranh|[Kk]hởi nghĩa|[Cc]ách mạng|[Pp]hong trào|"
+        rf"[Cc]ục diện|[Hh]iệp định|[Hh]iệp ước|[Hh]ội nghị|[Tt]ổng tiến công){_PROPER}(?: sứ quân| triều| biệt| bộ)?"
+    ),
+    "PLACE": re.compile(
+        rf"(?<!\w)(?:(?:[Tt]hành phố|[Tt]ỉnh|[Ss]ông|[Nn]úi|[Đđ]ảo|[Vv]ịnh|[Bb]án đảo){_PROPER}|"
+        rf"(?:Hà Nội|Sài Gòn|Huế|Đà Nẵng|Hoa Lư|Thăng Long|Cổ Loa|Phong Châu|Tây Đô|Phú Xuân)(?!\w| [{_UPPER}]))"
+    ),
+    "TITLE": re.compile(rf"(?<!\w)(?!Cần |Vị |Hoàng Đế)(?:[{_UPPER}][^\W\d_]* )+(?:Vương|Đế)(?!\w)"),
+}
+_WORK = re.compile(r"(?:bản|tác phẩm|bộ luật|bài|hịch|chiếu)\s.+", re.IGNORECASE)
+
+
+def name_kind(text: str) -> str | None:
+    """STATE, EVENT, PLACE, TITLE or WORK for a proper name of that kind, None for anything else."""
+    value = unicodedata.normalize("NFC", str(text or "")).strip()
+    if _WORK.fullmatch(value):
+        return "WORK"
+    return next((kind for kind, pattern in _NAME_KINDS.items() if pattern.fullmatch(value)), None)
+
+
+def names_of_known_kind(text: str) -> list[str]:
+    """Names in the text that can stand next to an answer of the same kind."""
+    value = unicodedata.normalize("NFC", str(text or ""))
+    return list(dict.fromkeys(
+        match.group(0).strip(" -") for pattern in _NAME_KINDS.values() for match in pattern.finditer(value)
+    ))
+
+
+_REGNAL = re.compile(r" (?:Tiên Hoàng|Đại Hành|Nam Đế|(?:Thái|Thánh|Nhân|Anh|Minh|Thần|Cao|Duệ|Nghệ|Hiến|Dụ|Huệ) (?:Tổ|Tông))$")
+# shortcut: the best known double names only; extend when a quiz pairs two names of one person.
+_SAME_PERSON = (
+    {"Quang Trung", "Nguyễn Huệ"}, {"Gia Long", "Nguyễn Ánh"}, {"Trần Hưng Đạo", "Trần Quốc Tuấn"},
+    {"Hồ Chí Minh", "Nguyễn Ái Quốc", "Nguyễn Tất Thành"}, {"Bà Triệu", "Triệu Thị Trinh"},
+)
+
+
+def year_inside_period(year: str, evidence: str) -> bool:
+    """1076 is also right when the source says "1075-1077"."""
+    return year.isdigit() and any(
+        int(start) <= int(year) <= int(end)
+        for start, end in re.findall(r"(\d{3,4})\s*(?:-|–|đến(?: năm)?)\s*(\d{3,4})", str(evidence or ""))
+    )
+
+
+def maybe_same_person(first: str, second: str) -> bool:
+    """Two names that may belong to one person, such as a king's own name and his temple name."""
+    left, right = ({part.strip() for part in re.split(r" - |[()]", name) if part.strip()} for name in (first, second))
+    if left & right or any(left & group and right & group for group in _SAME_PERSON):
+        return True
+    return any(
+        a.split()[0] == b.split()[0] and bool(_REGNAL.search(a)) != bool(_REGNAL.search(b))
+        for a in left for b in right
+    )
+
+
+_STEM_FILLER = set(
+    "ai gì nào là được bị của và các những cái một này đó khi năm ngày người ở đâu tên gọi có đã do với cho từ "
+    "trong vào thời gian điểm bao giờ nhiêu sự việc về thì mà hãy theo".split()
+)
+
+
+def unclear_stem_issue(question: str, answer: str, evidence: str) -> str | None:
+    """A Vietnamese question that a reader cannot answer without seeing the source sentence."""
+    value = unicodedata.normalize("NFC", str(question or "")).casefold()
+    if "___" in value or not re.search(r"(?<!\w)(?:ai|gì|nào|đâu|bao nhiêu|bao giờ)(?!\w)", value):
+        return None
+    if len({word for word in re.findall(r"\w+", value) if word not in _STEM_FILLER}) < 3:
+        return "question gives too little context"
+    source, term = str(evidence or "").casefold(), re.escape(str(answer or "").casefold())
+    named = re.search(rf"(?:gọi|tên|hiệu|danh) là\W+{term}", source)
+    asks_name = re.search(r"gọi|tên|hiệu|thuật ngữ|khái niệm|danh", value)
+    if named and re.search(r"là gì\W*$", value) and not asks_name:
+        return "question does not say that it asks for a name"
+    if not named and re.search(r"gọi là gì|^tên (?:của|gọi)", value) and not re.match(rf"\W*{term}\W*(?::|là\s)", source):
+        return "question asks for a name the source does not give"
+    if re.match(r"việc .+ là gì|.+ làm gì\W*$", value) and option_shape(answer) == SHAPE_NOUN:
+        return "question asks about an action but the answer is a thing"
+    # "thời vua Lê Thánh Tông (1460 - 1497)": a reworded question often gives the year to something else.
+    if option_shape(answer) == SHAPE_DATE and re.search(rf"\([^()]*{term}[^()]*\)", source):
+        return "year in brackets needs its own sentence"
+    if re.search(r"ở đâu|nơi nào", value) and name_kind(answer) != "PLACE" and re.search(rf"[\"“]{term}[\"”]", source):
+        return "question asks WHERE but the answer is a quoted term"
+    # "Ai đã thống nhất đất nước?" fits several people; the source sentence says when or where.
+    detail = re.compile(rf"(?<=\w )[{_UPPER}]\w*|\d+")
+    if (
+        option_shape(answer) in {SHAPE_PERSON, SHAPE_DATE, SHAPE_DAY}
+        and not detail.search(unicodedata.normalize("NFC", question))
+        and detail.search(unicodedata.normalize("NFC", re.sub(re.escape(answer), "", evidence)))
+    ):
+        return "question leaves out the names and dates that make it specific"
+    return None
+
+
+def question_word_issue(question: str, answer: str) -> str | None:
+    """The question word must ask for the kind of thing the answer is."""
+    value = unicodedata.normalize("NFC", str(question or "")).casefold()
+    shape = option_shape(answer)
+    if re.search(r"(?:^|\s)ai(?:\s|\?|$)|(?:người|nhân vật|vị vua|vua) nào", value):
+        # A person may also be named by title ("Bố Cái Đại Vương"), so only clear mismatches fail.
+        if shape in {SHAPE_DATE, SHAPE_DAY, SHAPE_NUMBER, SHAPE_CLAUSE} or re.search(r"gọi là ai", value):
+            return "question asks WHO but the answer is not a person"
+    elif shape == SHAPE_PERSON and re.search(r"(?:khi|năm|ở|nơi|thời gian) nào|ở đâu", value):
+        return "answer is a person but the question does not ask WHO"
+    if re.search(r"khi nào|(?:năm|ngày|thời gian|thời điểm) nào|bao giờ", value):
+        if shape not in {SHAPE_DATE, SHAPE_DAY} and not re.search(r"\d|thế kỷ|thời|giai đoạn|tháng|ngày|mùa", answer.casefold()):
+            return "question asks WHEN but the answer is not a time"
+    elif shape in {SHAPE_DATE, SHAPE_DAY} and not re.search(r"bao nhiêu|năm mấy|_{3}", value):
+        return "answer is a date but the question does not ask WHEN"
+    if re.search(r"ở đâu|nơi nào", value) and shape in {SHAPE_DATE, SHAPE_DAY, SHAPE_NUMBER, SHAPE_CLAUSE}:
+        return "question asks WHERE but the answer is not a place"
+    return None
+
+
+def invented_name_issue(question: str, evidence: str) -> str | None:
+    """Names and numbers in the question must come from the source sentence."""
+    source = unicodedata.normalize("NFC", str(evidence or ""))
+    if not source.strip():
+        return None
+    known = {word.casefold() for word in re.findall(r"\w+", source)}
+    text = unicodedata.normalize("NFC", str(question or ""))
+    # Words after the first of each sentence: there a capital letter marks a name.
+    for match in re.finditer(rf"(?<![.?!:] )(?<=\s)(?:[{_UPPER}]\w*|\d+)", text):
+        if match.group(0).casefold() not in known:
+            return f"question mentions '{match.group(0)}', which is not in the source sentence"
+    return None
 
 
 def question_guidance(profile: KnowledgeProfile) -> str:

@@ -19,6 +19,7 @@ String _authError(Object e) => switch (e is ApiException ? e.status : 0) {
       404 =>
         'Địa chỉ máy chủ chưa đúng. Kiểm tra lại bằng nút ở góc trên rồi thử lại.',
       409 => 'Email này đã có tài khoản. Hãy đăng nhập hoặc dùng email khác.',
+      429 => 'Bạn đã nhập sai quá nhiều lần. Đợi khoảng 15 phút rồi thử lại.',
       422 => 'Thông tin chưa hợp lệ. Kiểm tra lại các ô đã nhập.',
       _ => 'Máy chủ đang gặp sự cố. Thử lại sau ít phút.',
     };

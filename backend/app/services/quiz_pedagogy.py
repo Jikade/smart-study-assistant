@@ -3,6 +3,8 @@ from __future__ import annotations
 import re
 from typing import Iterable
 
+from app.services.quiz_domain import invented_name_issue, non_answer_issue, question_word_issue, unclear_stem_issue
+
 QSP_VERSION = "QSP-V1"
 ACQ_VERSION = "ACQ-V1"
 PQG_VERSION = "PQG-V1"
@@ -122,7 +124,7 @@ def acq_answer_issue(answer_text: str) -> str | None:
         return "ACQ: empty answer candidate"
     if _looks_like_heading(answer):
         return "ACQ: heading/section label is not a standalone answer"
-    fragment = _fragment_issue(answer)
+    fragment = _fragment_issue(answer) or non_answer_issue(answer)
     if fragment:
         return f"ACQ: {fragment}"
     generic = {
@@ -330,6 +332,14 @@ def pqg_question_issue(*, question_text: str, correct_text: str, evidence_text: 
     ):
         return "PQG: context-dependent/deictic question stem"
 
+    word_issue = (
+        question_word_issue(question_text, correct_text)
+        or invented_name_issue(question_text, evidence_text)
+        or unclear_stem_issue(question_text, correct_text, evidence_text)
+    )
+    if word_issue:
+        return f"PQG: {word_issue}"
+
     lexical_issue = _lexical_answer_cue_issue(
         question_text,
         correct_text,
@@ -345,8 +355,10 @@ def pqg_question_issue(*, question_text: str, correct_text: str, evidence_text: 
         "trong trường hợp này",
         "ở trường hợp này",
     )
+    # In a fill-in sentence the text before the phrase says what it refers to.
+    opening = re.sub(r"^[^:]*:\s*(?:…\s*)?", "", question_text) if "___" in question_text else ""
     if any(
-        phrase in q_norm
+        _norm(opening).startswith(phrase) if opening else phrase in q_norm
         for phrase in vague_transition_phrases
     ):
         return "PQG: vague transition/context phrase"

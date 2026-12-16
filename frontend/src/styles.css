@@ -4195,6 +4195,34 @@ fieldset.field legend {
   background: var(--brick-tint);
   color: var(--brick-deep);
 }
+.report-box,
+.report-done {
+  margin: 10px 0 0;
+  color: var(--ink-soft);
+  font-size: var(--t-14);
+  text-align: left;
+}
+.report-box summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  cursor: pointer;
+}
+.report-box summary svg {
+  width: 16px;
+  height: 16px;
+}
+.report-box form {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  max-width: 60ch;
+}
+.report-box label {
+  width: 100%;
+}
+
 .result-explanation {
   max-width: 70ch;
   margin-top: 14px;
@@ -5723,4 +5751,25 @@ fieldset.field legend {
   .endpoint-summary code {
     margin-left: 0;
   }
+}
+
+/* Nút xóa trên thẻ và mục xóa tài khoản */
+.quiz-card .card-actions .icon-btn.danger,
+.plan-row .card-actions .icon-btn.danger,
+.chat-head .icon-btn.danger {
+  margin-left: auto;
+}
+.account-delete {
+  max-width: 640px;
+  margin-top: 40px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+.account-delete h2 {
+  margin: 0 0 4px;
+  font-size: var(--t-18);
+}
+.account-delete p {
+  margin: 0 0 16px;
+  color: var(--ink-soft);
 }

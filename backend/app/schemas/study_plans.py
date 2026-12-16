@@ -4,15 +4,16 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, Field
 
-from app.schemas.common import ORMModel
+from app.schemas.common import InputModel, ORMModel
 
 
-class StudyPlanGenerateRequest(BaseModel):
+class StudyPlanGenerateRequest(InputModel):
     subject_id: int | None = None
     title: str = Field(min_length=1, max_length=300)
     start_date: date
     exam_date: date
     daily_minutes: int = Field(default=60, gt=0, le=720)
+    target_score: float | None = Field(default=None, ge=1, le=10)
 
 
 class StudyPlanOut(ORMModel):
@@ -23,6 +24,7 @@ class StudyPlanOut(ORMModel):
     start_date: date
     exam_date: date | None = None
     daily_minutes: int
+    target_score: float | None = None
     status: str
     generated_by_ai: bool
     generation_notes: str | None = None

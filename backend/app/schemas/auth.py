@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, StringConstraints
 
 from app.schemas.common import ORMModel
 
@@ -10,7 +11,7 @@ from app.schemas.common import ORMModel
 class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
-    full_name: str = Field(min_length=2, max_length=150)
+    full_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=150)]
 
 
 class LoginRequest(BaseModel):

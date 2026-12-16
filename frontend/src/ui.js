@@ -137,7 +137,9 @@ export function modal({ title, body, actions = '', wide=false, cls='', onClose=n
 
 // Người dùng bấm đóng: hỏi beforeClose trước. closeModal() thì đóng ngay.
 export function requestCloseModal() {
-  if (modalBeforeClose?.() !== false) closeModal();
+  if (modalBeforeClose?.() === false) return false;
+  closeModal();
+  return true;
 }
 
 export function closeModal() {

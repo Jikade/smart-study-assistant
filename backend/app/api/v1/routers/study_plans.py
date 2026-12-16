@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DbSession
 from app.db.models import StudyPlan, StudyTask
+from app.schemas.common import MessageResponse
 from app.schemas.study_plans import StudyPlanGenerateRequest, StudyPlanOut, StudyTaskOut, TaskStatusUpdate
 from app.services.study_plan_service import generate_plan
 
@@ -41,3 +42,13 @@ def update_task(task_id: int, payload: TaskStatusUpdate, db: DbSession, user: Cu
     task.completed_at = datetime.now(timezone.utc) if payload.status == "COMPLETED" else None
     db.commit(); db.refresh(task)
     return task
+
+
+@router.delete("/{plan_id}", response_model=MessageResponse)
+def delete_plan(plan_id: int, db: DbSession, user: CurrentUser):
+    plan = db.scalar(select(StudyPlan).where(StudyPlan.id == plan_id, StudyPlan.user_id == user.id))
+    if plan is None:
+        raise HTTPException(404, "Study plan not found")
+    db.delete(plan)
+    db.commit()
+    return MessageResponse(message="Study plan deleted")

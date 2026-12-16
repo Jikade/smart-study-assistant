@@ -1,0 +1,15 @@
+{
+  "kt1_sha256": "0d13933f90201c5101c7fe8659e44474fa049e3fb93181a8ba6fb3e63267b535",
+  "contents_sha256": "aa910a0436d9dbac0ba232f55e27b37ad8d39da285fcf15f1c1eb5d064be98e7",
+  "seed": 42,
+  "min_interactions": 20,
+  "max_interactions": 400,
+  "learners_rejected_too_short": 29073,
+  "learners": {
+    "train": 16000,
+    "val": 2000,
+    "test": 2000
+  },
+  "interactions": 2534462,
+  "correct_rate": 0.6221596536069588
+}

@@ -5,12 +5,14 @@ from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DbSession
 from app.db.models import Notification
+from app.services.reminder_service import ensure_daily_reminder
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 
 
 @router.get("")
 def list_notifications(db: DbSession, user: CurrentUser, unread_only: bool = False):
+    ensure_daily_reminder(db, user.id)
     stmt = select(Notification).where(Notification.user_id == user.id)
     if unread_only:
         stmt = stmt.where(Notification.is_read.is_(False))

@@ -5,6 +5,7 @@ from app.api.v1.routers import (
     auth,
     chat,
     community,
+    content_reports,
     documents,
     exports,
     flashcards,
@@ -30,5 +31,6 @@ api_router.include_router(study_plans.router)
 api_router.include_router(analytics.router)
 api_router.include_router(gamification.router)
 api_router.include_router(community.router)
+api_router.include_router(content_reports.router)
 api_router.include_router(exports.router)
 api_router.include_router(notifications.router)

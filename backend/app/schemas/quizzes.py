@@ -5,10 +5,10 @@ from decimal import Decimal
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.schemas.common import ORMModel
+from app.schemas.common import InputModel, ORMModel
 
 
-class OptionCreate(BaseModel):
+class OptionCreate(InputModel):
     option_key: str = Field(pattern="^[ABCD]$")
     option_text: str = Field(min_length=1)
     is_correct: bool = False
@@ -16,7 +16,7 @@ class OptionCreate(BaseModel):
     position: int = Field(ge=1, le=4)
 
 
-class QuestionCreate(BaseModel):
+class QuestionCreate(InputModel):
     question_text: str = Field(min_length=1)
     difficulty: str = Field(default="MEDIUM", pattern="^(EASY|MEDIUM|HARD)$")
     explanation: str | None = None
@@ -32,11 +32,17 @@ class QuestionCreate(BaseModel):
             raise ValueError("Each question must contain exactly one correct option")
         if {o.option_key for o in self.options} != {"A", "B", "C", "D"}:
             raise ValueError("Options must use keys A, B, C and D")
+        if len({o.position for o in self.options}) != 4:
+            raise ValueError("Options must have different positions")
+        if len({o.option_text for o in self.options}) != 4:
+            raise ValueError("Options must have different texts")
         return self
 
 
-class QuizCreate(BaseModel):
+class QuizCreate(InputModel):
     subject_id: int | None = None
+    # Topic of the questions that have no source_chunk_id, so that their results count for it.
+    section_id: int | None = None
     title: str = Field(min_length=1, max_length=300)
     description: str | None = None
     difficulty: str = Field(default="MEDIUM", pattern="^(EASY|MEDIUM|HARD|MIXED)$")
@@ -46,7 +52,7 @@ class QuizCreate(BaseModel):
     questions: list[QuestionCreate] = []
 
 
-class QuizGenerateRequest(BaseModel):
+class QuizGenerateRequest(InputModel):
     subject_id: int | None = None
     document_ids: list[int] = []
     title: str = Field(min_length=1, max_length=300)
@@ -57,7 +63,7 @@ class QuizGenerateRequest(BaseModel):
 
 
 
-class QuizV5GenerateRequest(BaseModel):
+class QuizV5GenerateRequest(InputModel):
     subject_id: int | None = None
     document_ids: list[int] = Field(
         default_factory=list,

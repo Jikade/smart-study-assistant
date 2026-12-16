@@ -71,6 +71,25 @@ def validate_owned_document_ids(
     return normalized
 
 
+def topic_chunk_id(db: Session, owner_id: int, subject_id: int | None, section_id: int) -> int:
+    """First chunk of a topic, which ties a hand-written question to that topic."""
+    chunk_id = db.scalar(
+        select(DocumentChunk.id)
+        .join(Document, Document.id == DocumentChunk.document_id)
+        .where(
+            DocumentChunk.section_id == section_id,
+            DocumentChunk.is_active.is_(True),
+            Document.owner_id == owner_id,
+            Document.subject_id == subject_id,
+        )
+        .order_by(DocumentChunk.chunk_index)
+        .limit(1)
+    )
+    if chunk_id is None:
+        raise HTTPException(status_code=400, detail="Topic not found in the selected subject")
+    return int(chunk_id)
+
+
 def validate_owned_active_chunk_ids(
     db: Session,
     owner_id: int,

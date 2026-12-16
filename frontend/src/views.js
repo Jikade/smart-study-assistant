@@ -138,16 +138,18 @@ export function authModal(mode='login',{email=''}={}){
 /* ── Tổng quan ──
    Giấy note và sách là nút thật; dashboard-scene.js vẽ bản 3D của chúng lên canvas chung trong .stage. */
 const pad2=n=>String(n).padStart(2,'0');
-const isoDay=(d=new Date())=>`${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`;
+export const isoDay=(d=new Date())=>`${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`;
 const span=m=>[m>=60&&`${Math.floor(m/60)} giờ`,m%60&&`${m%60} phút`].filter(Boolean).join(' ')||'0 phút';
 const cut=(v,max)=>{ if(v.length<=max) return v; const part=v.slice(0,max-1), sp=part.lastIndexOf(' '); return `${(sp>max*.6?part.slice(0,sp):part).trimEnd()}…`; };
 
+// Mô tả nhiệm vụ STUDY: "Tài liệu: <tên file>", có thể kèm " · Ưu tiên <điểm>/100 · <lý do>" (study_plan_service.py).
+const sourceLine=task=>/^\s*Tài liệu:\s*(\S.*?)(?:\s+·\s+(Ưu tiên \d+\/100 · .*?))?\s*$/.exec((task.description||'').normalize('NFC'));
 /* Dòng đầu tờ note. STUDY: tên tài liệu trong mô tả "Tài liệu: <tên file>" (study_plan_service.py).
    REVIEW hoặc mô tả khác dạng: tên môn của kế hoạch, không có thì "Ôn tập tổng hợp". Không bao giờ trống. */
 function taskSource(task,subjectName){
-  const file=task.task_type==='STUDY'&&/^\s*Tài liệu:\s*(\S.*?)\s*$/.exec((task.description||'').normalize('NFC'))?.[1];
+  const file=task.task_type==='STUDY'&&sourceLine(task)?.[1];
   if(file){
-    let name=file.replace(/\.(pdf|docx|txt|md)$/i,'').replace(/_+/g,' ');
+    let name=file.replace(/\.(pdf|docx|pptx|txt|md)$/i,'').replace(/_+/g,' ');
     if(!/\s/.test(name.trim())) name=name.replace(/-+/g,' ');
     name=name.replace(/\s+/g,' ').trim();
     if(/[\p{L}\p{N}]/u.test(name)) return {source:cut(name,38),tip:file};
@@ -224,8 +226,10 @@ export async function dashboard(){
   const tasks=await loadTodayTasks(plans,allSubjects);
   const subjects=allSubjects.slice(0,6).map(s=>{const color=subjectColor(s); return {id:s.id,name:s.name,description:s.description,color,ink:inkOn(color)};});
   const docs=(docPage.items||[]).slice(0,2), quizzes=quizList.slice(0,1), decks=deckList.slice(0,1), hasItems=docs.length+quizzes.length+decks.length>0;
-  const xp=Number(gam?.xp_total)||0, toNext=xp%100;      // backend: mỗi 100 XP một cấp
-  const gami={streak:gam?.current_streak??0,longest:gam?.longest_streak??0,level:gam?.level_no??1,progress:toNext/100};
+  const xp=Number(gam?.xp_total)||0, level=gam?.level_no??1;
+  // Khớp add_xp của backend: cấp n bắt đầu từ 100·(n−1)² XP
+  const levelStart=100*(level-1)**2, levelSize=100*level**2-levelStart, gained=Math.max(0,Math.min(levelSize,xp-levelStart));
+  const gami={streak:gam?.current_streak??0,longest:gam?.longest_streak??0,level,progress:gained/levelSize};
 
   // Trên bàn tối đa 4 tờ note; không có nhiệm vụ thì còn một tờ báo trạng thái
   const papers=(tasks.length?tasks.slice(0,4):[{title:'Chưa có nhiệm vụ hôm nay',source:'Kế hoạch học',foot:'Mở kế hoạch',tip:''}]).map((t,i)=>({...t,paper:tasks.length?NOTE_PAPERS[i]:'--note-cream'}));
@@ -259,8 +263,8 @@ export async function dashboard(){
     <div class="dash-wrap bench-grid ${hasItems?`docs-${docs.length}`:'is-empty'}">
       <div class="bench-head"><h2>Tiếp tục học</h2></div>
       ${hasItems?continueItems(docs,quizzes,decks):'<div class="obj blank"><h3>Bàn còn trống</h3><p>Tài liệu, quiz và bộ thẻ bạn đang học dở sẽ nằm ở đây.</p></div>'}
-      <section class="ledger" aria-labelledby="xp-h"><h2 id="xp-h">Nhịp học</h2><strong>${xp.toLocaleString('vi-VN')} XP</strong><p>Cấp ${gami.level}, còn ${100-toNext} XP nữa lên cấp ${gami.level+1}</p>
-        <div class="xp-ruler" style="--p:${toNext}%" role="img" aria-label="${toNext} trên 100 XP tới cấp tiếp theo"></div>
+      <section class="ledger" aria-labelledby="xp-h"><h2 id="xp-h">Nhịp học</h2><strong>${xp.toLocaleString('vi-VN')} XP</strong><p>Cấp ${gami.level}, còn ${(levelSize-gained).toLocaleString('vi-VN')} XP nữa lên cấp ${gami.level+1}</p>
+        <div class="xp-ruler" style="--p:${gami.progress*100}%" role="img" aria-label="${gained} trên ${levelSize} XP tới cấp tiếp theo"></div>
         <p>${gami.longest?`Chuỗi ${gami.streak} ngày, dài nhất ${gami.longest} ngày`:'Học hôm nay để bắt đầu chuỗi ngày đầu tiên'}</p>
         <ul class="entries">${xpRows||'<li>Chưa có điểm XP nào</li>'}</ul></section>
     </div>
@@ -292,7 +296,7 @@ const DOC_ERRORS=[
   [/no readable text/i,'Không đọc được chữ trong tệp. Hãy thử bản có chữ chọn được hoặc bản quét rõ nét hơn.'],
   [/ocr failed at pdf page (\d+)/i,m=>`Không nhận dạng được chữ ở trang ${m[1]}. Hãy thử bản quét rõ nét hơn.`],
   [/tesseract|\bocr\b/i,'Không nhận dạng được chữ trong bản quét. Hãy thử bản quét rõ nét hơn.'],
-  [/unsupported (file type|extension)/i,'Chỉ nhận tệp PDF, DOCX, TXT hoặc MD.'],
+  [/unsupported (file type|extension)/i,'Chỉ nhận tệp PDF, DOCX, PPTX, TXT hoặc MD.'],
   [/exceeds (\d+) ?MB/i,m=>`Tệp lớn hơn ${m[1]} MB. Hãy tách nhỏ hoặc nén tệp rồi tải lại.`],
   [/encrypt|password/i,'Tệp đang đặt mật khẩu. Hãy gỡ mật khẩu rồi tải lên lại.'],
   [/must be ready/i,'Tài liệu cần được xử lý xong trước khi tạo chỉ mục.'],
@@ -317,7 +321,7 @@ export async function documentsView(){
   const [r,subjects]=await Promise.all([api.listDocuments({limit:100,offset:0}),getSubjects().catch(()=>null)]);
   const upload=button('Tải tài liệu lên',{iconName:'plus',attrs:'data-upload-document'});
   const head=pageHeader('','Tài liệu','Tải giáo trình, bài giảng lên để hỏi đáp và tạo quiz, flashcard từ đó.',upload);
-  if(!r.items.length) return `${head}<div class="paper-empty">${emptyState('Chưa có tài liệu nào','Tải lên một tệp PDF, DOCX hoặc TXT để bắt đầu.')}</div>`;
+  if(!r.items.length) return `${head}<div class="paper-empty">${emptyState('Chưa có tài liệu nào','Tải lên một tệp PDF, DOCX, PPTX hoặc TXT để bắt đầu.')}</div>`;
   const byId=subjects&&new Map(subjects.map(s=>[s.id,s]));
   const failed=r.items.filter(isFailed).length;
   return `${head}<section class="folder reveal" aria-label="Danh sách tài liệu"><p class="folder-tab">${r.total??r.items.length} tài liệu${failed?`, ${failed} bị lỗi`:''}</p>
@@ -375,7 +379,7 @@ function quizCard(q,names){
   return `<article class="quiz-card reveal"><div class="quiz-top">${subject}${badge(q.status,statusTone(q.status))}</div>
     <h3 title="${title}">${title}</h3>${q.description?`<p>${esc(q.description)}</p>`:''}
     <dl class="quiz-facts"><div><dt>Số câu</dt><dd>${q.question_count}</dd></div><div><dt>Độ khó</dt><dd>${esc(label(q.difficulty))}</dd></div><div><dt>Thời gian</dt><dd>${q.duration_minutes?`${q.duration_minutes} phút`:'Không giới hạn'}</dd></div><div><dt>Cách tạo</dt><dd>${esc(label(q.generation_mode))}</dd></div></dl>
-    <div class="card-actions">${button('Mở quiz',{variant:'soft',attrs:`data-quiz-id="${q.id}" aria-label="Mở quiz ${title}"`})}${q.status!=='PUBLISHED'?button('Xuất bản',{variant:'ghost',attrs:`data-publish-quiz="${q.id}" aria-label="Xuất bản quiz ${title}"`}):''}</div></article>`;
+    <div class="card-actions">${button('Mở quiz',{variant:'soft',attrs:`data-quiz-id="${q.id}" aria-label="Mở quiz ${title}"`})}${q.status!=='PUBLISHED'?button('Xuất bản',{variant:'ghost',attrs:`data-publish-quiz="${q.id}" aria-label="Xuất bản quiz ${title}"`}):''}${deleteButton('quiz',q.id,'quiz',title)}</div></article>`;
 }
 
 export async function flashcardsView(){
@@ -407,13 +411,18 @@ export async function flashcardsView(){
     :`<div class="paper-empty">${emptyState('Chưa có bộ thẻ nào','Để AI soạn thẻ hỏi đáp từ tài liệu của bạn, rồi ôn lại mỗi ngày vài phút.')}</div>`}`;
 }
 
+// title đã qua esc()
+function deleteButton(kind,id,noun,title){
+  return `<button type="button" class="icon-btn danger" data-delete-kind="${kind}" data-id="${id}" data-name="${title}" title="Xóa ${noun}" aria-label="Xóa ${noun} ${title}">${icon('trash')}</button>`;
+}
+
 // Ba thẻ <i> là xấp thẻ nằm dưới, chữ nằm trên thẻ trên cùng
 function deckCard(x,due){
   const title=esc(x.title);
   return `<article class="deck-card reveal"><i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i>
     <div class="deck-top"><span>${esc(label(x.generation_mode))}, ${esc(label(x.visibility).toLowerCase())}</span>${x.status==='ACTIVE'?'':badge(x.status,statusTone(x.status))}</div>
     <h3 title="${title}">${title}</h3><p>${esc(x.description||'Bộ thẻ hỏi đáp')}</p>
-    <div class="card-actions">${button('Mở bộ thẻ',{variant:'ghost',attrs:`data-deck-id="${x.id}" aria-label="Mở bộ thẻ ${title}"`})}${due?`<b>${due} thẻ đến hạn</b>`:''}</div></article>`;
+    <div class="card-actions">${button('Mở bộ thẻ',{variant:'ghost',attrs:`data-deck-id="${x.id}" aria-label="Mở bộ thẻ ${title}"`})}${due?`<b>${due} thẻ đến hạn</b>`:''}${deleteButton('deck',x.id,'bộ thẻ',title)}</div></article>`;
 }
 
 /* ── Kế hoạch: danh sách là các tờ lịch, chi tiết là sổ lịch học chia theo ngày ── */
@@ -432,6 +441,7 @@ export async function studyPlansView(){
     :`<div class="paper-empty">${emptyState('Chưa có kế hoạch nào','Chọn ngày thi và số phút học mỗi ngày, tài liệu sẽ được chia thành lịch học.')}</div>`}`;
 }
 
+const targetText=p=>p.target_score?`, mục tiêu ${Number(p.target_score).toLocaleString('vi-VN')}/10`:'';
 function planCard(p,names){
   const title=esc(p.title), end=p.exam_date||p.start_date, today=isoDay(), name=names?.get(p.subject_id);
   const subject=!p.subject_id?'Mọi môn học':name?esc(name):'<span title="Không tải được danh sách môn">—</span>';
@@ -439,9 +449,9 @@ function planCard(p,names){
   const when=at<1?`Bắt đầu sau ${1-at} ngày`:left<0?'Đã qua ngày thi':left===0?'Hôm nay là ngày thi':`Còn ${left} ngày tới ngày thi`;
   return `<article class="plan-row reveal"><div class="plan-date"><span>Tháng ${localDay(end).getMonth()+1}</span><b>${localDay(end).getDate()}</b><small>${p.exam_date?'Ngày thi':'Bắt đầu'}</small></div>
     <div class="plan-main"><div class="plan-top"><span>${subject}</span>${badge(p.status,statusTone(p.status))}</div><h3 title="${title}">${title}</h3>
-      <p>${dayText(p.start_date)} đến ${dayText(end)}, ${p.daily_minutes} phút mỗi ngày</p>
+      <p>${dayText(p.start_date)} đến ${dayText(end)}, ${p.daily_minutes} phút mỗi ngày${targetText(p)}</p>
       <div class="plan-bar" aria-hidden="true"><i style="width:${Math.max(0,Math.min(100,at/total*100))}%"></i></div><p class="plan-when">${when}</p>
-      ${button('Mở kế hoạch',{variant:'soft',attrs:`data-plan-id="${p.id}" aria-label="Mở kế hoạch ${title}"`})}</div></article>`;
+      <div class="card-actions">${button('Mở kế hoạch',{variant:'soft',attrs:`data-plan-id="${p.id}" aria-label="Mở kế hoạch ${title}"`})}${deleteButton('plan',p.id,'kế hoạch',title)}</div></div></article>`;
 }
 
 export async function analyticsView(){
@@ -473,8 +483,10 @@ export async function analyticsView(){
   const header=`${pageHeader('','Phân tích','Xem phần nào đã vững, phần nào cần ôn, tính từ các câu quiz bạn đã trả lời.',
     `<label class="subject-switch"><span>Môn học</span><select class="input" data-analytics-subject>${subjects.map(s=>`<option value="${s.id}" ${s.id===sid?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label>`)}`;
 
+  const done=mastery.quizzes_completed, total=done?`Đã làm ${done} lượt quiz của môn này, điểm trung bình ${percent(mastery.average_score||0)}.`:'';
+
   // Chủ đề lấy từ các phần của tài liệu READY, nên chưa có tài liệu thì chưa có gì để đo
-  if(!mastery.topics.length) return `${header}<div class="paper-empty">${emptyState(
+  if(!mastery.topics.length) return `${header}${total?`<div class="no-scores reveal"><h2>Kết quả cả môn</h2><p>${total}</p></div>`:''}<div class="paper-empty">${emptyState(
     'Môn này chưa có chủ đề nào',
     'Chủ đề được lấy từ các phần trong tài liệu. Vào trang Tài liệu, tải tài liệu của môn lên và xử lý xong là có.'
   )}</div>`;
@@ -482,7 +494,8 @@ export async function analyticsView(){
   // Phần phụ nào lỗi thì báo ngay tại chỗ của phần đó
   const failed=what=>`<div class="error-box">Chưa tải được ${what}. Tải lại trang để thử lại.</div>`;
   const started=mastery.topics.some(t=>t.attempts>0);
-  return `${header}${started?'':`<div class="no-scores reveal"><h2>Chưa có điểm nào cho môn này</h2><p>Làm vài bài quiz của môn này để xem phân tích. Kết quả từng chủ đề sẽ được ghi vào sổ bên dưới.</p></div>`}
+  return `${header}${total?`<div class="no-scores reveal"><h2>Kết quả cả môn</h2><p>${total}${started?'':' Các câu đã làm chưa gắn chủ đề nên sổ bên dưới còn trống. Khi tạo quiz thủ công, hãy chọn chủ đề để được ghi vào sổ.'}</p></div>`
+    :`<div class="no-scores reveal"><h2>Chưa có điểm nào cho môn này</h2><p>Làm vài bài quiz của môn này để xem phân tích. Kết quả từng chủ đề sẽ được ghi vào sổ bên dưới.</p></div>`}
     <div class="analytics-grid"><section class="gradebook reveal" aria-labelledby="mastery-h"><h2 id="mastery-h">Sổ điểm theo chủ đề</h2>${masterySummary(mastery.summary)}
       <div class="mastery-list">${withMore(mastery.topics.map(masteryRow),10,'chủ đề')}</div></section>
     <div class="practice-side">${!started?'':weakResult.status==='fulfilled'?weakNote(weakResult.value.topics||[]):failed('danh sách chủ đề yếu')}
@@ -500,9 +513,12 @@ function masterySummary(s){
     <ul class="mastery-legend">${parts.map(([key,n,text])=>`<li class="is-${key}"><b>${n}</b> ${text}</li>`).join('')}</ul>`;
 }
 
+const KT_CONFIDENCE={LOW:'thấp',MEDIUM:'trung bình',HIGH:'cao'};
+const ktLabel=t=>t.kt_probability==null?'':`<small>Dự đoán đúng câu tiếp theo ${Math.round(t.kt_probability*100)}%, độ tin cậy ${KT_CONFIDENCE[t.kt_confidence]}</small>`;
+
 function masteryRow(t){
   const score=Math.max(0,Math.min(100,Number(t.mastery_score||0))), tone=statusTone(t.status);
-  return `<div class="mastery-row"><div><strong>${esc(taskTitle(t.title))}</strong><small>${t.attempts?`Đúng ${t.correct_answers} trên ${t.attempts} lượt trả lời${t.last_practiced_at?`, gần nhất ${fmtDate(t.last_practiced_at)}`:''}`:'Chưa trả lời câu nào'}</small></div>
+  return `<div class="mastery-row"><div><strong>${esc(taskTitle(t.title))}</strong><small>${t.attempts?`Đúng ${t.correct_answers} trên ${t.attempts} lượt trả lời${t.last_practiced_at?`, gần nhất ${fmtDate(t.last_practiced_at)}`:''}`:'Chưa trả lời câu nào'}</small>${ktLabel(t)}</div>
     <b class="mastery-score">${t.attempts?percent(score):'<span title="Chưa có điểm">—</span>'}</b><div class="mastery-bar tone-${tone}" aria-hidden="true"><i style="width:${score}%"></i></div>${badge(t.status,tone)}</div>`;
 }
 
@@ -556,7 +572,7 @@ function communityCard(p){
   return `<article class="community-card ${quiz?'is-quiz':'is-deck'} reveal"><span class="community-kind">${icon(quiz?'quiz':'cards')}${kind}</span>
     <h3 title="${title}">${title}</h3>${p.description?`<p>${esc(p.description)}</p>`:''}
     <p class="community-by">${mine?'Bạn':esc(p.owner_name||'Thành viên Smart Study')} chia sẻ ngày ${fmtDate(p.published_at)}</p>
-    <div class="community-actions"><button class="chip-btn" data-like-post="${id}" aria-pressed="${Boolean(p.liked_by_me)}">${reactionHtml('like',p.liked_by_me,Number(p.like_count||0))}</button><button class="chip-btn" data-save-post="${id}" aria-pressed="${Boolean(p.saved_by_me)}">${reactionHtml('save',p.saved_by_me,Number(p.save_count||0))}</button><button class="chip-btn dark" data-fork-post="${id}" title="Tạo một bản riêng của bạn" aria-label="Sao chép ${title}">${icon('copy')}<span>Sao chép</span></button></div></article>`;
+    <div class="community-actions"><button class="chip-btn" data-like-post="${id}" aria-pressed="${Boolean(p.liked_by_me)}">${reactionHtml('like',p.liked_by_me,Number(p.like_count||0))}</button><button class="chip-btn" data-save-post="${id}" aria-pressed="${Boolean(p.saved_by_me)}">${reactionHtml('save',p.saved_by_me,Number(p.save_count||0))}</button><button class="chip-btn dark" data-fork-post="${id}" title="Tạo một bản riêng của bạn" aria-label="Sao chép ${title}">${icon('copy')}<span>Sao chép</span></button>${mine?deleteButton('post',id,'bài chia sẻ',title):''}</div></article>`;
 }
 
 /* ── Xuất file: khay giấy bằng gỗ, mỗi bản xuất là một tờ trong khay ── */
@@ -631,10 +647,11 @@ export async function profileView(){
       ${field('avatar_url','Liên kết ảnh đại diện','Dán địa chỉ của một ảnh trên mạng. Để trống thì hiện chữ cái đầu của tên.','inputmode="url" placeholder="https://..."',user.avatar_url||'')}
       <div class="two-col">${field('timezone','Múi giờ','Ví dụ: Asia/Ho_Chi_Minh','maxlength="64"',user.timezone||'UTC')}${field('locale','Ngôn ngữ và vùng','Ví dụ: vi-VN','maxlength="20"',user.locale||'vi-VN')}</div>
       <p class="form-error" data-form-error role="alert" hidden></p>
-      ${button('Lưu thay đổi',{attrs:'type="submit"'})}</div></form>`;
+      ${button('Lưu thay đổi',{attrs:'type="submit"'})}</div></form>
+    <section class="account-delete reveal"><h2>Xóa tài khoản</h2><p>Xóa vĩnh viễn tài khoản cùng mọi tài liệu, quiz, bộ thẻ, kế hoạch và lịch sử học của bạn.</p>${button('Xóa tài khoản',{variant:'danger',iconName:'trash',attrs:'data-delete-account'})}</section>`;
 }
 
-export function developerView(){ const groups=Object.groupBy?Object.groupBy(ENDPOINT_CATALOG,x=>x[3]):ENDPOINT_CATALOG.reduce((a,x)=>((a[x[3]]??=[]).push(x),a),{}); return `${pageHeader('','Developer','62 endpoint /api/v1 được API client frontend khai báo và có thể theo dõi từ đây.')}<div class="endpoint-summary reveal"><strong>${ENDPOINT_CATALOG.length}</strong><span>endpoint mapped</span><code>${esc(api.baseUrl)}</code></div>${Object.entries(groups).map(([g,items])=>surface(`<div class="surface-head"><div><span class="eyebrow">Module</span><h3>${esc(g)}</h3></div><span>${items.length} routes</span></div><div class="endpoint-list">${items.map(([m,p,a])=>`<div><span class="method method-${m.toLowerCase()}">${m}</span><code>${esc(p)}</code>${a?badge('JWT','neutral'):'<span class="badge badge-success">Public</span>'}</div>`).join('')}</div>`,'reveal endpoint-group')).join('')}`; }
+export function developerView(){ const groups=Object.groupBy?Object.groupBy(ENDPOINT_CATALOG,x=>x[3]):ENDPOINT_CATALOG.reduce((a,x)=>((a[x[3]]??=[]).push(x),a),{}); return `${pageHeader('','Developer',`${ENDPOINT_CATALOG.length} endpoint /api/v1 được API client frontend khai báo và có thể theo dõi từ đây.`)}<div class="endpoint-summary reveal"><strong>${ENDPOINT_CATALOG.length}</strong><span>endpoint mapped</span><code>${esc(api.baseUrl)}</code></div>${Object.entries(groups).map(([g,items])=>surface(`<div class="surface-head"><div><span class="eyebrow">Module</span><h3>${esc(g)}</h3></div><span>${items.length} routes</span></div><div class="endpoint-list">${items.map(([m,p,a])=>`<div><span class="method method-${m.toLowerCase()}">${m}</span><code>${esc(p)}</code>${a?badge('JWT','neutral'):'<span class="badge badge-success">Public</span>'}</div>`).join('')}</div>`,'reveal endpoint-group')).join('')}`; }
 
 // Detail renderers
 const DOC_NEXT={
@@ -657,8 +674,7 @@ export async function openDocument(id){
   root.querySelector('#modal-title').innerHTML=softName(doc.original_name);
 }
 
-// Backend chỉ trả nguồn ngay sau khi hỏi, không trả lại khi tải tin nhắn cũ,
-// nên giữ nguồn theo id tin nhắn cho tới khi tải lại trang.
+// Nguồn của từng tin nhắn chỉ có mã tài liệu, nên nhớ lại tên tài liệu đã hỏi
 const citationsByMessage=new Map(), docNames=new Map();
 export async function rememberCitations(messageId,citations=[]){
   citationsByMessage.set(messageId,citations);
@@ -683,16 +699,19 @@ function answerHtml(text){
     .replace(/^( *)[*-] +/gm,'$1• ');
 }
 
+// Người học báo nội dung AI sai; app.js nghe sự kiện gửi của mọi form này
+export const reportHtml=(type,id)=>`<details class="report-box"><summary>${icon('alert')}<span>Báo nội dung sai</span></summary><form data-report="${type}" data-report-id="${id}"><label>Nội dung sai ở đâu?<textarea class="input" name="reason" rows="2" maxlength="1000" required></textarea></label><button class="btn btn-soft btn-sm" type="submit">Gửi báo cáo</button></form></details>`;
+
 export function messageHtml(m){
   const ai=String(m.role).toUpperCase()==='ASSISTANT';
-  return `<div class="message ${ai?'assistant':'user'}"><div class="message-role">${ai?'Trợ lý AI':'Bạn'}</div><div class="bubble">${ai?answerHtml(m.content):esc(m.content)}</div>${ai?citationsHtml(citationsByMessage.get(m.id)):''}${m.created_at?`<small ${m.model_name?`title="Mô hình: ${esc(m.model_name)}"`:''}>${fmtDate(m.created_at,true)}</small>`:''}</div>`;
+  return `<div class="message ${ai?'assistant':'user'}"><div class="message-role">${ai?'Trợ lý AI':'Bạn'}</div><div class="bubble">${ai?answerHtml(m.content):esc(m.content)}</div>${ai?citationsHtml(citationsByMessage.get(m.id)):''}${m.created_at?`<small ${m.model_name?`title="Mô hình: ${esc(m.model_name)}"`:''}>${fmtDate(m.created_at,true)}</small>`:''}${ai&&m.id?reportHtml('MESSAGE',m.id):''}</div>`;
 }
 export const pendingHtml=()=>`<div class="message assistant pending"><div class="message-role">Trợ lý AI</div><div class="bubble"><span class="typing" aria-hidden="true"><i></i><i></i><i></i></span><span data-wait>Đang tìm trong tài liệu và soạn câu trả lời…</span> <span data-wait-time aria-hidden="true"></span></div></div>`;
 export const failedHtml=message=>`<div class="message assistant failed"><div class="message-role">Trợ lý AI</div><div class="chat-error" role="alert">${icon('alert')}<p>${esc(message)}</p><button class="btn btn-soft btn-sm" type="button" data-chat-retry>Gửi lại câu hỏi</button></div></div>`;
 
 const chatHead=id=>{
   const c=chatList.find(x=>x.id===id);
-  return `<header class="chat-head"><button class="icon-btn" type="button" data-chat-back title="Về danh sách" aria-label="Về danh sách trò chuyện">${icon('arrow')}</button><div><h2>${esc(convoTitle(c))}</h2>${c?.subject?`<p>${esc(c.subject)}</p>`:''}</div></header>`;
+  return `<header class="chat-head"><button class="icon-btn" type="button" data-chat-back title="Về danh sách" aria-label="Về danh sách trò chuyện">${icon('arrow')}</button><div><h2>${esc(convoTitle(c))}</h2>${c?.subject?`<p>${esc(c.subject)}</p>`:''}</div>${deleteButton('conversation',id,'cuộc trò chuyện',esc(convoTitle(c)))}</header>`;
 };
 
 export async function openConversation(id){
@@ -706,6 +725,7 @@ export async function openConversation(id){
   try{
     // Câu hỏi và câu trả lời được lưu cùng một thời điểm, nên xếp theo id để không bị đảo thứ tự
     const msgs=(await api.messages(id)).sort((a,b)=>a.id-b.id);
+    for(const m of msgs) await rememberCitations(m.id,m.citations); // lần lượt, để mỗi tên tài liệu chỉ hỏi một lần
     body=`<div class="chat-messages" data-chat-messages role="log" aria-label="Tin nhắn" tabindex="0">${msgs.map(messageHtml).join('')||`<div class="chat-empty">${emptyState('Đặt câu hỏi đầu tiên','Ví dụ: “Tóm tắt ý chính của chương 1” hoặc “Nguyên nhân của sự kiện này là gì?”')}</div>`}</div>
       <form class="chat-composer" data-chat-form="${id}"><textarea name="question" class="input" rows="1" required aria-label="Câu hỏi" placeholder="Hỏi về tài liệu của bạn"></textarea><button class="btn btn-primary" type="submit">Gửi</button><label class="top-k">Số đoạn AI đọc mỗi câu<input class="input" type="number" name="top_k" min="1" max="20" value="5"></label></form>`;
   }catch(err){
@@ -790,7 +810,13 @@ export async function startQuiz(id){
       clock.classList.toggle('low',left<=60);
       if(left<=60&&left>0&&!warned){ warned=true; say.textContent='Còn một phút'; }
       if(left) clock.querySelector('b').textContent=clockText(left);
-      else{ clearInterval(timer); clock.querySelector('span:last-child').textContent='Hết giờ, hãy nộp bài'; say.textContent='Hết giờ, hãy nộp bài'; }
+      else{ clearInterval(timer); 
+        clock.querySelector('span:last-child').textContent='Hết giờ'; say.textContent='Hết giờ, bài đang được nộp';
+        sets.forEach(f=>{f.disabled=true;});
+        form.dataset.timeUp='1';
+        const submit=form.querySelector('[data-submit-main]');
+        if(!submit.disabled) form.requestSubmit(submit);
+      }
     },500);
   }
 }
@@ -826,7 +852,7 @@ export async function reviewDue({onClose}={}){
       <div class="review-card" data-review-card><div class="flip-inner">
         <div class="face face-front review-front"><small>Câu hỏi</small><h3>${esc(c.front_text)}</h3>${c.hint?`<p>Gợi ý: ${esc(c.hint)}</p>`:''}<button type="button" class="btn btn-primary" data-reveal-answer>Hiện đáp án</button></div>
         <div class="face face-back review-back" inert><small>${esc(c.front_text)}</small><h3>${esc(c.back_text)}</h3><button type="button" class="btn" data-hide-answer>Xem lại câu hỏi</button></div></div></div>
-      <div class="review-foot"><p class="review-hint">Thử tự trả lời trước khi lật thẻ.</p><div class="review-rate" role="group" aria-label="Bạn nhớ thẻ này thế nào?" tabindex="-1"><p>Bạn nhớ thẻ này thế nào?</p><div class="rating-grid">${RATINGS.map(([name,text],r)=>`<button type="button" class="rating r-${r}" data-rate="${r}" data-card="${c.id}"><b>${name}</b><small>${text}</small></button>`).join('')}</div></div></div>`;
+      <div class="review-foot"><p class="review-hint">Thử tự trả lời trước khi lật thẻ.</p><div class="review-rate" role="group" aria-label="Bạn nhớ thẻ này thế nào?" tabindex="-1"><p>Bạn nhớ thẻ này thế nào?</p><div class="rating-grid">${RATINGS.map(([name,text],r)=>`<button type="button" class="rating r-${r}" data-rate="${r}" data-card="${c.id}"><b>${name}</b><small>${text}</small></button>`).join('')}</div>${reportHtml('FLASHCARD',c.id)}</div></div>`;
     started=performance.now();
     const card=box.querySelector('[data-review-card]'), rate=box.querySelector('.review-rate'), rates=[...box.querySelectorAll('[data-rate]')];
     const flip=on=>{
@@ -871,7 +897,7 @@ export async function openPlan(id,{onClose}={}){
   const dayHtml=([day,tasks])=>`<section class="day ${day===today?'today-page':''}" data-day><header><h3>${day===today?'<em>Hôm nay</em>':''}${new Intl.DateTimeFormat('vi-VN',{weekday:'long',day:'numeric',month:'long'}).format(localDay(day))}</h3>${day===p.exam_date?'<span class="exam-flag">Ngày thi</span>':''}<small data-day-count></small></header>
     ${tasks.length?tasks.map(t=>taskRow(t,subjectName)).join(''):'<p class="muted">Hôm nay không có nhiệm vụ nào.</p>'}</section>`;
   const root=modal({title:p.title,wide:true,cls:'modal-plan',onClose,
-    body:`<div class="detail-meta">${badge(p.status,statusTone(p.status))}<span>${dayText(p.start_date)} đến ${dayText(end)}</span><span>${p.daily_minutes} phút mỗi ngày</span></div>
+    body:`<div class="detail-meta">${badge(p.status,statusTone(p.status))}<span>${dayText(p.start_date)} đến ${dayText(end)}</span><span>${p.daily_minutes} phút mỗi ngày${targetText(p)}</span></div>
       ${p.tasks.length?`<div class="plan-progress"><p role="status" data-plan-count></p><div class="attempt-bar" aria-hidden="true"><i></i></div></div>
       <div class="task-list">${past.length?`<details class="past-days" ${next.length?'':'open'}><summary data-past-count></summary>${past.map(dayHtml).join('')}</details>`:''}${next.map(dayHtml).join('')}</div>`:'<p class="muted">Kế hoạch này chưa có nhiệm vụ nào.</p>'}`});
   syncPlan(root);
@@ -880,7 +906,7 @@ export async function openPlan(id,{onClose}={}){
 // Control là nhóm nút chọn, vẫn giữ .task-status và data-task để app.js gắn sự kiện như với <select> cũ
 function taskRow(t,subjectName){
   const {source,tip}=taskSource(t,subjectName), title=esc(taskTitle(t.title));
-  const note=/^\s*Tài liệu:/.test((t.description||'').normalize('NFC'))?'':t.description;
+  const line=sourceLine(t), note=line?line[2]:t.description;
   return `<article class="task-row" data-status="${t.status}"><div class="task-main"><span class="task-source" ${tip?`title="${esc(tip)}"`:''}>${esc(source)}</span><h4>${title}</h4>${note?`<p>${esc(note)}</p>`:''}<small>${span(Number(t.estimated_minutes)||0)}</small></div>
     <fieldset class="task-state"><legend class="sr-only">Trạng thái: ${title}</legend>${TASK_STATUSES.map(s=>`<label class="is-${s.toLowerCase()}"><input type="radio" class="task-status" name="task_${t.id}" data-task="${t.id}" value="${s}" ${t.status===s?'checked':''}><span>${esc(label(s))}</span></label>`).join('')}</fieldset></article>`;
 }
@@ -922,7 +948,7 @@ export async function createSubjectModal(subject=null){
 
 export async function uploadModal(){
   const root=modal({title:'Tải tài liệu lên',body:`<form id="upload-form" class="stack-form" novalidate>
-    <div class="field"><label class="drop" for="upload-file">${icon('file')}<b data-file-name>Chọn tệp hoặc kéo thả vào đây</b><small data-file-note>PDF, DOCX, TXT hoặc MD</small><input id="upload-file" name="file" type="file" accept=".pdf,.docx,.txt,.md" required aria-describedby="upload-file-msg"></label><p class="field-msg" id="upload-file-msg" data-hint=""></p></div>
+    <div class="field"><label class="drop" for="upload-file">${icon('file')}<b data-file-name>Chọn tệp hoặc kéo thả vào đây</b><small data-file-note>PDF, DOCX, PPTX, TXT hoặc MD</small><input id="upload-file" name="file" type="file" accept=".pdf,.docx,.pptx,.txt,.md" required aria-describedby="upload-file-msg"></label><p class="field-msg" id="upload-file-msg" data-hint=""></p></div>
     <label>Môn học${await subjectSelect()}</label>
     <label class="switch-row"><input type="checkbox" name="process_now" checked><span>Xử lý ngay sau khi tải lên</span></label>
     <p class="form-error" data-form-error role="alert" hidden></p>
@@ -932,7 +958,7 @@ export async function uploadModal(){
     const file=input.files[0];
     root.querySelector('.drop').classList.toggle('has-file',Boolean(file));
     root.querySelector('[data-file-name]').textContent=file?.name||'Chọn tệp hoặc kéo thả vào đây';
-    root.querySelector('[data-file-note]').textContent=file?`${fmtBytes(file.size)}. Bấm để chọn tệp khác`:'PDF, DOCX, TXT hoặc MD';
+    root.querySelector('[data-file-note]').textContent=file?`${fmtBytes(file.size)}. Bấm để chọn tệp khác`:'PDF, DOCX, PPTX, TXT hoặc MD';
   });
 }
 export async function conversationModal(){
@@ -1037,8 +1063,10 @@ function questionProblem(q){
   if(!Array.isArray(options)||options.length!==4) return 'cần đúng 4 đáp án';
   const blank=options.filter(o=>!text(o?.option_text)).length;
   if(blank) return `còn ${blank} đáp án để trống`;
+  if(new Set(options.map(o=>o.option_text.trim())).size!==4) return 'có hai đáp án giống nhau';
   if(new Set(options.map(o=>o.option_key)).size!==4||options.some(o=>!/^[ABCD]$/.test(o.option_key))) return 'bốn đáp án phải có option_key là A, B, C và D';
   if(options.some(o=>!Number.isInteger(o.position)||o.position<1||o.position>4)) return 'position của đáp án phải là số từ 1 đến 4';
+  if(new Set(options.map(o=>o.position)).size!==4) return 'position của bốn đáp án phải khác nhau';
   if(options.filter(o=>o.is_correct===true).length!==1) return 'cần chọn đúng một đáp án đúng';
   if(q.difficulty!=null&&!['EASY','MEDIUM','HARD'].includes(q.difficulty)) return 'difficulty phải là EASY, MEDIUM hoặc HARD';
   if(q.points!=null&&!(Number(q.points)>0)) return 'points phải lớn hơn 0';
@@ -1062,6 +1090,7 @@ export async function manualQuizModal(){
   const root=modal({title:'Tạo quiz thủ công',wide:true,cls:'modal-manual',beforeClose:guard.beforeClose,body:`<form id="manual-quiz-form" class="stack-form" novalidate>
     <div class="field"><label for="mq-title">Tiêu đề</label><input class="input" id="mq-title" name="title" required maxlength="300" value="Quiz thủ công"><p class="field-msg" id="manual-quiz-title-msg" data-hint=""></p></div>
     <label>Môn học${subjectHtml}</label>
+    <div class="field"><label for="mq-topic">Chủ đề</label><select class="input" id="mq-topic" name="section_id" aria-describedby="mq-topic-msg"></select><p class="field-msg" id="mq-topic-msg" role="status"></p></div>
     <div class="two-col"><label>Độ khó<select class="input" name="difficulty">${optionList([...LEVELS,['MIXED','Trộn']],'MEDIUM')}</select></label><label>Quyền xem<select class="input" name="visibility">${optionList(VISIBILITIES,'PRIVATE')}</select></label></div>
     <div class="q-mode" role="group" aria-label="Cách nhập câu hỏi"><button type="button" data-q-mode="form" aria-pressed="true">Nhập từng câu</button><button type="button" data-q-mode="json" aria-pressed="false">Nhập JSON (nâng cao)</button></div>
     <div data-q-form><div class="q-list"></div>${button('Thêm câu hỏi',{variant:'soft',iconName:'plus',attrs:'type="button" data-add-question'})}</div>
@@ -1135,6 +1164,19 @@ export async function manualQuizModal(){
     ([...first.querySelectorAll('[data-f="text"],[data-f="option"]')].find(el=>!el.value.trim())||first.querySelector('input[type=radio]')).focus({preventScroll:true});
     return null;
   };
+  const subject=form.elements.subject_id, topic=form.elements.section_id, topicMsg=form.querySelector('#mq-topic-msg');
+  const loadTopics=async()=>{
+    const sid=subject.value;
+    topic.innerHTML='<option value="">Không gắn chủ đề</option>'; topic.disabled=true;
+    topicMsg.textContent=sid?'Đang tải chủ đề…':'Chọn môn học để kết quả được tính vào trang Phân tích.';
+    if(!sid) return;
+    const topics=await api.topicMastery(sid).then(r=>r.topics.filter(t=>t.has_content),()=>null);
+    if(subject.value!==sid) return; // đã đổi sang môn khác trong lúc tải
+    topic.disabled=!topics?.length;
+    topic.insertAdjacentHTML('beforeend',(topics||[]).map(t=>`<option value="${t.section_id}">${esc(taskTitle(t.title))}</option>`).join(''));
+    topicMsg.textContent=!topics?'Chưa tải được chủ đề. Vẫn tạo được quiz, điểm chỉ tính cho cả môn.':topics.length?'Chọn chủ đề thì kết quả được ghi vào sổ điểm của chủ đề đó.':'Môn này chưa có chủ đề, điểm chỉ tính cho cả môn.';
+  };
+  subject.addEventListener('change',loadTopics); loadTopics();
   // Đổi độ khó của quiz thì các câu đang theo mức cũ đổi theo, câu đã chỉnh riêng giữ nguyên
   const level=form.elements.difficulty;
   let oldLevel=level.value;
@@ -1172,7 +1214,8 @@ export async function generatePlanModal(){
     <div class="field"><label>Môn học${subjectHtml}</label><p class="field-msg" data-scope role="status"></p></div>
     <div class="two-col"><div class="field"><label for="gp-start">Ngày bắt đầu</label><input class="input" id="gp-start" type="date" name="start_date" value="${isoDay()}" required><p class="field-msg" id="generate-plan-start_date-msg" data-hint=""></p></div>
       <div class="field"><label for="gp-exam">Ngày thi</label><input class="input" id="gp-exam" type="date" name="exam_date" value="${isoDay(new Date(Date.now()+14*864e5))}" required><p class="field-msg" id="generate-plan-exam_date-msg" data-hint=""></p></div></div>
-    <div class="field"><label for="gp-minutes">Số phút học mỗi ngày</label><input class="input" id="gp-minutes" type="number" name="daily_minutes" min="1" max="720" value="60"><p class="field-msg" id="generate-plan-daily_minutes-msg" data-hint=""></p></div>
+    <div class="two-col"><div class="field"><label for="gp-minutes">Số phút học mỗi ngày</label><input class="input" id="gp-minutes" type="number" name="daily_minutes" min="1" max="720" value="60"><p class="field-msg" id="generate-plan-daily_minutes-msg" data-hint=""></p></div>
+      <div class="field"><label for="gp-target">Mục tiêu điểm (thang 10)</label><input class="input" id="gp-target" type="number" name="target_score" min="1" max="10" step="0.5" placeholder="Không bắt buộc" aria-describedby="generate-plan-target_score-msg"><p class="field-msg" id="generate-plan-target_score-msg" data-hint="Chủ đề còn xa mục tiêu được xếp học trước.">Chủ đề còn xa mục tiêu được xếp học trước.</p></div></div>
     <p class="doc-next" data-sum role="status"></p>
     <p class="form-error" data-form-error role="alert" hidden></p>
     <button class="btn btn-primary btn-block" type="submit">Tạo kế hoạch</button></form>`});

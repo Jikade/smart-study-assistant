@@ -238,13 +238,20 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     final text = Theme.of(context).textTheme;
     final [mastery, weak, recs, plan] = data.cast<Json?>();
     final topics = rows(mastery!['topics']);
+    final done = (mastery['quizzes_completed'] as num?)?.toInt() ?? 0;
+    final average = (mastery['average_score'] as num?)?.toDouble() ?? 0;
+    final total =
+        'Đã làm $done lượt quiz của môn này, điểm trung bình ${_percent(average)}.';
     if (topics.isEmpty) {
-      return const EmptyState(
+      const empty = EmptyState(
         title: 'Môn này chưa có chủ đề nào',
         message:
             'Chủ đề được lấy từ các phần trong tài liệu. Tải tài liệu của môn lên và xử lý xong là có.',
         icon: Icons.insights_outlined,
       );
+      return done == 0
+          ? empty
+          : Column(children: [_lead(context, total), empty]);
     }
     final started = topics.any((t) => ((t['attempts'] as num?) ?? 0) > 0);
     // Phần phụ nào lỗi thì báo ngay tại chỗ của phần đó
@@ -253,7 +260,17 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!started) ...[
+        if (done > 0) ...[
+          Text('Kết quả cả môn', style: text.headlineSmall),
+          const SizedBox(height: 4),
+          _lead(
+            context,
+            started
+                ? total
+                : '$total Các câu đã làm chưa gắn chủ đề nên sổ bên dưới còn trống.',
+          ),
+          const SizedBox(height: 20),
+        ] else if (!started) ...[
           Text('Chưa có điểm nào cho môn này', style: text.headlineSmall),
           const SizedBox(height: 4),
           _lead(
@@ -403,6 +420,11 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                 : 'Chưa trả lời câu nào',
             style: text.bodyMedium!.copyWith(color: c.inkSoft),
           ),
+          if (t['kt_probability'] != null)
+            Text(
+              'Dự đoán đúng câu tiếp theo ${((t['kt_probability'] as num) * 100).round()}%, độ tin cậy ${const {'LOW': 'thấp', 'MEDIUM': 'trung bình', 'HIGH': 'cao'}[t['kt_confidence']]}',
+              style: text.bodyMedium!.copyWith(color: c.inkSoft),
+            ),
           const SizedBox(height: 10),
           ExcludeSemantics(
             child: LinearProgressIndicator(
@@ -1128,7 +1150,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       if (!mounted) return;
       setState(
         () => error = serverMessage(e, const {
-          422: 'Có thông tin chưa hợp lệ. Kiểm tra lại các ô rồi lưu lần nữa.',
+          422: 'Có thông tin chưa hợp lệ. Múi giờ phải viết như Asia/Ho_Chi_Minh.',
         }),
       );
       showKey(errorKey, alignment: .6);
@@ -1211,6 +1233,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   'Dán địa chỉ của một ảnh trên mạng. Để trống thì hiện chữ cái đầu của tên.',
                   type: TextInputType.url,
                   placeholder: 'https://...',
+                  check: (v) => v == null ||
+                          v.trim().isEmpty ||
+                          RegExp('^https?://').hasMatch(v.trim())
+                      ? null
+                      : 'Địa chỉ ảnh phải bắt đầu bằng http:// hoặc https://',
                 ),
                 _field(timezone, 'Múi giờ', 'Ví dụ: Asia/Ho_Chi_Minh', max: 64),
                 _field(locale, 'Ngôn ngữ và vùng', 'Ví dụ: vi-VN', max: 20),
@@ -1538,7 +1565,7 @@ class _ManualQuizScreenState extends State<ManualQuizScreen> {
           errorText: (e) => serverMessage(e, const {
             404: 'Môn học này không còn nữa. Hãy chọn môn khác.',
             422:
-                'Có câu hỏi chưa hợp lệ. Mỗi câu cần nội dung, đủ 4 đáp án và một đáp án đúng.',
+                'Có câu hỏi chưa hợp lệ. Mỗi câu cần nội dung, 4 đáp án khác nhau và một đáp án đúng.',
           }),
           action: _create,
         ),
@@ -1597,7 +1624,13 @@ class _ManualQuizScreenState extends State<ManualQuizScreen> {
                       labelText:
                           'Đáp án ${'ABCD'[i]}${q.correct == i ? ' (đúng)' : ''}',
                     ),
-                    validator: _required,
+                    validator: (v) =>
+                        _required(v) ??
+                        (q.options
+                                .take(i)
+                                .any((o) => o.text.trim() == v!.trim())
+                            ? 'Trùng với đáp án ở trên'
+                            : null),
                   ),
                 ),
               ],
